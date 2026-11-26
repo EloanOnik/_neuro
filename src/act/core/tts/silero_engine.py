@@ -11,6 +11,9 @@ from silero_onnx import SileroTTS
 from act.core.tts.base import TTSCapabilities
 
 
+# нет флага «идёт загрузка». Два параллельных load() создадут две модели (гонка)
+
+
 def _prepare_ru_text(text: str) -> str:
     """Готовит текст для русской модели Silero: убирает эмодзи/латиницу, переводит числа в слова."""
     if not text:
