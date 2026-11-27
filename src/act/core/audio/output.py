@@ -1,17 +1,20 @@
 import asyncio
+import logging
 import queue
 import threading
+from ctypes import POINTER, cast
 from math import gcd
 from typing import AsyncIterator
 
+import comtypes
 import numpy as np
 import sounddevice as sd
-from scipy.signal import resample_poly
-
-from ctypes import POINTER, cast
-import comtypes
 from comtypes import CLSCTX_ALL
 from pycaw.pycaw import AudioUtilities, DEVICE_STATE, EDataFlow, IAudioEndpointVolume
+from scipy.signal import resample_poly
+
+logger = logging.getLogger(__name__)
+
 
 class _AudioWriter:
     """Отдельный поток: держит OutputStream и пишет в него из очереди."""
@@ -21,35 +24,16 @@ class _AudioWriter:
         self._device = device_index
         self._samplerate = samplerate
         self._channels = channels
+        self._stream: sd.OutputStream | None = None
+        self._aborted = threading.Event()
+        self._done = threading.Event()
+        self._exc: BaseException | None = None
         self._thread = threading.Thread(
             target=self._run, daemon=True, name="AudioWriter"
         )
-        self._done = threading.Event()
-        self._exc: BaseException | None = None
-        self._aborted = threading.Event()
-        self._stream = None
 
     def start(self) -> None:
         self._thread.start()
-
-    def abort(self) -> None:
-        if self._aborted.is_set():
-            return
-        self._aborted.set()
-        while True:
-            try:
-                self._queue.get_nowait()
-            except queue.Empty:
-                self._queue.put(None)
-                break
-        if self._stream is not None:
-            self._stream.abort()
-        stream = self._stream  # сохраняем в локальную переменную (защита от гонки с finally)
-        if stream is not None:
-            try:
-                stream.abort()
-            except Exception:
-                pass
 
     def _run(self) -> None:
         try:
@@ -60,15 +44,14 @@ class _AudioWriter:
                 device=self._device,
             ) as out:
                 self._stream = out
-                while True:
+                while not self._aborted.is_set():
                     chunk = self._queue.get()
                     if chunk is None or self._aborted.is_set():
                         break
                     out.write(chunk)
         except sd.PortAudioError:
-            if self._aborted.is_set():
-                return
-            else:
+            # Возникает при синхронном out.abort() во время out.write() — это штатно
+            if not self._aborted.is_set():
                 raise
         except BaseException as e:
             self._exc = e
@@ -82,6 +65,28 @@ class _AudioWriter:
         if self._exc is not None:
             raise self._exc
         self._queue.put(chunk)
+
+    def abort(self) -> None:
+        """Синхронно обрывает стрим и очищает очередь."""
+        if self._aborted.is_set():
+            return
+        self._aborted.set()
+        
+        # Очищаем очередь и разблокируем self._queue.get()
+        while not self._queue.empty():
+            try:
+                self._queue.get_nowait()
+            except queue.Empty:
+                break
+        self._queue.put(None)
+
+        # Мгновенно сбрасываем буфер PortAudio/WASAPI
+        stream = self._stream
+        if stream is not None:
+            try:
+                stream.abort()
+            except Exception as e:
+                logger.debug("Ошибка при stream.abort(): %s", e)
 
     async def finish(self) -> None:
         self._queue.put(None)
@@ -102,10 +107,12 @@ class AudioOutput:
         self.target_sr = target_sr
         self.target_ch = target_ch
         self.device_index = device_index
-        self._volume: POINTER(IAudioEndpointVolume) | None = None
+        self._volume_ctrl: POINTER(IAudioEndpointVolume) | None = None
+        self._active_writer: _AudioWriter | None = None
 
     def find_vbcable_devices(self) -> bool:
         self.device_index = None
+        self._volume_ctrl = None
         for i, dev in enumerate(sd.query_devices()):
             hostapi = sd.query_hostapis(dev["hostapi"])["name"]
             if (
@@ -115,25 +122,65 @@ class AudioOutput:
             ):
                 self.device_index = i
                 self.target_sr = int(dev["default_samplerate"])
-                print(f"AudioOutput: VB-Cable найден: ID {i} ({self.target_sr} Hz)")
+                self._bind_volume_control(dev["name"])
+                logger.info("AudioOutput: VB-Cable найден: ID %d (%d Hz)", i, self.target_sr)
                 return True
-        print("AudioOutput: подходящее устройство VB-Cable не найдено")
+        logger.warning("AudioOutput: подходящее устройство VB-Cable не найдено")
         return False
 
-    async def play(
-        self, chunks: AsyncIterator[tuple[np.ndarray, int]]
-    ) -> None:
+    def _bind_volume_control(self, sd_device_name: str) -> None:
+        try:
+            comtypes.CoInitialize()
+            devices = AudioUtilities.GetAllDevices(
+                data_flow=EDataFlow.eRender.value,
+                device_state=DEVICE_STATE.ACTIVE.value,
+            )
+            for device in devices:
+                if device.FriendlyName and device.FriendlyName.upper() == sd_device_name.upper():
+                    interface = device._dev.Activate(IAudioEndpointVolume._iid_, CLSCTX_ALL, None)
+                    self._volume_ctrl = cast(interface, POINTER(IAudioEndpointVolume))
+                    return
+        except Exception as e:
+            logger.error("Не удалось привязать IAudioEndpointVolume: %s", e)
+
+    def set_volume(self, volume: float) -> None:
+        """0.0..1.0. Синхронный. Немедленно применяется к устройству."""
+        volume = max(0.0, min(1.0, float(volume)))
+        if self._volume_ctrl is None and self.device_index is not None:
+            self._bind_volume_control(sd.query_devices(self.device_index)["name"])
+
+        if self._volume_ctrl is not None:
+            try:
+                # Используем Scalar, чтобы поддерживать любые значения 0.0..1.0 (включая 0.0 для pause)
+                self._volume_ctrl.SetMasterVolumeLevelScalar(volume, None)
+                # На случай, если устройство было системно замьючено пользователем
+                if volume > 0 and self._volume_ctrl.GetMute():
+                    self._volume_ctrl.SetMute(0, None)
+            except Exception as e:
+                logger.error("Ошибка при set_volume(%s): %s", volume, e)
+
+    def abort(self) -> None:
+        """Синхронный. Дропает буфер и останавливает воспроизведение. Идемпотентен."""
+        writer = self._active_writer
+        if writer is not None:
+            try:
+                writer.abort()
+            except Exception as e:
+                logger.debug("Исключение в AudioOutput.abort(): %s", e)
+
+    async def play(self, chunks: AsyncIterator[tuple[np.ndarray, int]]) -> None:
         if self.device_index is None:
             raise RuntimeError("AudioOutput: device_index не задан")
 
-        writer = _AudioWriter(
-            self.device_index, self.target_sr, self.target_ch
-        )
+        writer = _AudioWriter(self.device_index, self.target_sr, self.target_ch)
+        self._active_writer = writer
         writer.start()
 
         stream_failed = False
         try:
             async for audio, sr in chunks:
+                if writer._aborted.is_set():
+                    break
                 if audio is None or len(audio) == 0:
                     continue
 
@@ -141,9 +188,7 @@ class AudioOutput:
 
                 if sr != self.target_sr:
                     g = gcd(sr, self.target_sr)
-                    audio = resample_poly(
-                        audio, self.target_sr // g, sr // g
-                    )
+                    audio = resample_poly(audio, self.target_sr // g, sr // g)
 
                 if self.target_ch == 2 and audio.ndim == 1:
                     audio = np.column_stack((audio, audio))
@@ -160,16 +205,6 @@ class AudioOutput:
             except BaseException:
                 if not stream_failed:
                     raise
-
-    def set_mute(self, mute: bool) -> None:
-        """Включает или выключает системный Mute на выбранном VB-Cable."""
-        if self._volume is None:
-            if self.device_index is not None:
-                # Если device_index был передан вручную в __init__, привязываем сейчас
-                dev_name = sd.query_devices(self.device_index)["name"]
-                self._bind_volume_control(dev_name)
-            else:
-                raise RuntimeError("AudioOutput: устройство не найдено, невозможно изменить Mute")
-
-        if self._volume is not None:
-            self._volume.SetMute(1 if mute else 0, None)
+            finally:
+                if self._active_writer is writer:
+                    self._active_writer = None
