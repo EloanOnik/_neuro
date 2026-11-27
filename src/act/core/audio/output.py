@@ -1,5 +1,5 @@
 import asyncio
-import logging
+from loguru import logger
 import queue
 import threading
 from ctypes import POINTER, cast
@@ -13,7 +13,6 @@ from comtypes import CLSCTX_ALL
 from pycaw.pycaw import AudioUtilities, DEVICE_STATE, EDataFlow, IAudioEndpointVolume
 from scipy.signal import resample_poly
 
-logger = logging.getLogger(__name__)
 
 
 class _AudioWriter:
