@@ -8,6 +8,10 @@ import numpy as np
 import sounddevice as sd
 from scipy.signal import resample_poly
 
+from ctypes import POINTER, cast
+import comtypes
+from comtypes import CLSCTX_ALL
+from pycaw.pycaw import AudioUtilities, DEVICE_STATE, EDataFlow, IAudioEndpointVolume
 
 class _AudioWriter:
     """Отдельный поток: держит OutputStream и пишет в него из очереди."""
@@ -68,6 +72,7 @@ class AudioOutput:
         self.target_sr = target_sr
         self.target_ch = target_ch
         self.device_index = device_index
+        self._volume: POINTER(IAudioEndpointVolume) | None = None
 
     def find_vbcable_devices(self) -> bool:
         self.device_index = None
@@ -125,3 +130,73 @@ class AudioOutput:
             except BaseException:
                 if not stream_failed:
                     raise
+
+        from ctypes import POINTER, cast
+import comtypes
+from comtypes import CLSCTX_ALL
+from pycaw.pycaw import AudioUtilities, DEVICE_STATE, EDataFlow, IAudioEndpointVolume
+
+# ... ваш остальной код ...
+
+class AudioOutput:
+    """Приводит аудио-чанки любого движка к формату VB-Cable и пишет в него."""
+
+    def __init__(
+        self,
+        target_sr: int = 48000,
+        target_ch: int = 2,
+        device_index: int | None = None,
+    ):
+        self.target_sr = target_sr
+        self.target_ch = target_ch
+        self.device_index = device_index
+        self._volume: POINTER(IAudioEndpointVolume) | None = None
+
+    def find_vbcable_devices(self) -> bool:
+        self.device_index = None
+        self._volume = None
+        
+        for i, dev in enumerate(sd.query_devices()):
+            hostapi = sd.query_hostapis(dev["hostapi"])["name"]
+            if (
+                "HI-FI CABLE INPUT" in dev["name"].upper()
+                and hostapi == "Windows WASAPI"
+                and dev["max_output_channels"] >= self.target_ch
+            ):
+                self.device_index = i
+                self.target_sr = int(dev["default_samplerate"])
+                
+                # Сразу привязываем интерфейс управления громкостью Windows
+                self._bind_volume_control(dev["name"])
+                
+                print(f"AudioOutput: VB-Cable найден: ID {i} ({self.target_sr} Hz)")
+                return True
+                
+        print("AudioOutput: подходящее устройство VB-Cable не найдено")
+        return False
+
+    def _bind_volume_control(self, sd_device_name: str) -> None:
+        """Находит Endpoint в Windows Core Audio по точному имени WASAPI."""
+        comtypes.CoInitialize()  # На случай вызова из асинхронного/фонового потока
+        devices = AudioUtilities.GetAllDevices(
+            data_flow=EDataFlow.eRender.value,
+            device_state=DEVICE_STATE.ACTIVE.value,
+        )
+        for device in devices:
+            if device.FriendlyName and device.FriendlyName.upper() == sd_device_name.upper():
+                interface = device._dev.Activate(IAudioEndpointVolume._iid_, CLSCTX_ALL, None)
+                self._volume = cast(interface, POINTER(IAudioEndpointVolume))
+                return
+
+    def set_mute(self, mute: bool) -> None:
+        """Включает или выключает системный Mute на выбранном VB-Cable."""
+        if self._volume is None:
+            if self.device_index is not None:
+                # Если device_index был передан вручную в __init__, привязываем сейчас
+                dev_name = sd.query_devices(self.device_index)["name"]
+                self._bind_volume_control(dev_name)
+            else:
+                raise RuntimeError("AudioOutput: устройство не найдено, невозможно изменить Mute")
+
+        if self._volume is not None:
+            self._volume.SetMute(1 if mute else 0, None)
