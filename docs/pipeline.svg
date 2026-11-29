@@ -1,0 +1,223 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1520" height="920" viewBox="0 0 1520 920" role="img" aria-labelledby="title desc">
+  <title id="title">act — как работает пайплайн</title>
+  <desc id="desc">Схема: Twitch-чат, IRC-клиент, фильтр, очередь Brain, Ollama на Google Colab, сборка предложений, Silero TTS, аудиовыход в VB-Cable и приложение-потребитель.</desc>
+
+  <style>
+    .title   { font-family: "Segoe UI", Arial, sans-serif; font-size: 17px; font-weight: 600; fill: #0f172a; }
+    .sub     { font-family: "Segoe UI", Arial, sans-serif; font-size: 12.5px; fill: #475569; }
+    .detail  { font-family: "Segoe UI", Arial, sans-serif; font-size: 12px; fill: #334155; }
+    .path    { font-family: "Consolas", "Courier New", monospace; font-size: 10.5px; fill: #64748b; }
+    .label   { font-family: "Segoe UI", Arial, sans-serif; font-size: 11.5px; fill: #475569; }
+    .badge   { font-family: "Segoe UI", Arial, sans-serif; font-size: 11.5px; fill: #475569; }
+    .badge b { fill: #0f172a; }
+    .foot    { font-family: "Segoe UI", Arial, sans-serif; font-size: 11px; fill: #94a3b8; }
+  </style>
+
+  <defs>
+    <marker id="arr" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+      <path d="M0,0 L8,4 L0,8 Z" fill="#64748b"/>
+    </marker>
+  </defs>
+
+  <rect x="0" y="0" width="1520" height="920" fill="#f8fafc"/>
+
+  <!-- Заголовок -->
+  <text x="70" y="58" font-family="Segoe UI, Arial, sans-serif" font-size="30" font-weight="700" fill="#0f172a">act — как работает пайплайн</text>
+  <text x="70" y="87" font-family="Segoe UI, Arial, sans-serif" font-size="15" fill="#475569">Одно сообщение из Twitch-чата → голос персонажа в виртуальном микрофоне</text>
+
+  <rect x="1170" y="26" width="280" height="58" rx="10" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.5"/>
+  <text x="1190" y="47" class="badge"><tspan font-weight="600" fill="#0f172a">Состояние кода</tspan></text>
+  <text x="1190" y="66" class="badge">коммит 5dd6b7b · 27.11.2026</text>
+
+  <!-- ===================== РЯД 1 ===================== -->
+
+  <!-- 1. Twitch -->
+  <g>
+    <rect x="70" y="130" width="300" height="150" rx="14" fill="#eff6ff" stroke="#3b82f6" stroke-width="2"/>
+    <rect x="71" y="146" width="4" height="118" rx="2" fill="#2563eb"/>
+    <text x="88" y="163" class="title">1. Twitch-чат</text>
+    <text x="88" y="186" class="sub">зрители пишут сообщения</text>
+    <text x="88" y="214" class="detail">Канал: #BIGRUSSIANMUM</text>
+    <text x="88" y="233" class="detail">IRC over TLS, порт 6697</text>
+    <text x="88" y="252" class="detail">Только чтение, без отправки</text>
+    <text x="88" y="273" class="path">внешний сервис · интернет</text>
+  </g>
+
+  <!-- 2. TwitchChat -->
+  <g>
+    <rect x="430" y="130" width="300" height="150" rx="14" fill="#ffffff" stroke="#cbd5e1" stroke-width="2"/>
+    <rect x="431" y="146" width="4" height="118" rx="2" fill="#64748b"/>
+    <text x="448" y="163" class="title">2. TwitchChat</text>
+    <text x="448" y="186" class="sub">IRC-клиент в отдельном потоке</text>
+    <text x="448" y="214" class="detail">PING/PONG, чтобы не отключили</text>
+    <text x="448" y="233" class="detail">regex → «[user]: text»</text>
+    <text x="448" y="252" class="detail">queue.Queue — мост в asyncio</text>
+    <text x="448" y="273" class="path">adapters/chat/twitch.py</text>
+  </g>
+
+  <!-- 3. Фильтр -->
+  <g>
+    <rect x="790" y="130" width="300" height="150" rx="14" fill="#ffffff" stroke="#cbd5e1" stroke-width="2"/>
+    <rect x="791" y="146" width="4" height="118" rx="2" fill="#64748b"/>
+    <text x="808" y="163" class="title">3. Фильтр</text>
+    <text x="808" y="186" class="sub">отсекает мусор до LLM</text>
+    <text x="808" y="214" class="detail">боты, !команды, ссылки</text>
+    <text x="808" y="233" class="detail">длина 3–300, буквы/цифры</text>
+    <text x="808" y="252" class="detail">смех, спам, банворды</text>
+    <text x="808" y="273" class="path">filter/filter_twitch_chat.py</text>
+  </g>
+
+  <!-- 4. Brain queue -->
+  <g>
+    <rect x="1150" y="130" width="300" height="150" rx="14" fill="#ffffff" stroke="#cbd5e1" stroke-width="2"/>
+    <rect x="1151" y="146" width="4" height="118" rx="2" fill="#64748b"/>
+    <text x="1168" y="163" class="title">4. Brain: очередь</text>
+    <text x="1168" y="186" class="sub">буфер входящих сообщений</text>
+    <text x="1168" y="214" class="detail">asyncio.Queue, максимум 10</text>
+    <text x="1168" y="233" class="detail">переполнена → старые удаляются</text>
+    <text x="1168" y="252" class="detail">контекст: 10 последних реплик</text>
+    <text x="1168" y="273" class="path">services/brain.py</text>
+  </g>
+
+  <!-- стрелки ряд 1 -->
+  <path d="M370,205 L430,205" fill="none" stroke="#64748b" stroke-width="2.5" marker-end="url(#arr)"/>
+  <path d="M730,205 L790,205" fill="none" stroke="#64748b" stroke-width="2.5" marker-end="url(#arr)"/>
+  <path d="M1090,205 L1150,205" fill="none" stroke="#64748b" stroke-width="2.5" marker-end="url(#arr)"/>
+
+  <!-- вниз: промпт -->
+  <path d="M1300,280 L1300,370" fill="none" stroke="#64748b" stroke-width="2.5" marker-end="url(#arr)"/>
+  <text x="1312" y="330" class="label">промпт</text>
+
+  <!-- ===================== РЯД 2 (справа налево) ===================== -->
+
+  <!-- 5. Ollama -->
+  <g>
+    <rect x="1150" y="370" width="300" height="150" rx="14" fill="#fff7ed" stroke="#f97316" stroke-width="2"/>
+    <rect x="1151" y="386" width="4" height="118" rx="2" fill="#ea580c"/>
+    <text x="1168" y="403" class="title">5. Ollama на Colab</text>
+    <text x="1168" y="426" class="sub">языковая модель, GPU T4</text>
+    <text x="1168" y="454" class="detail">gemma3:12b, стриминг токенов</text>
+    <text x="1168" y="473" class="detail">Cloudflare Tunnel → FastAPI</text>
+    <text x="1168" y="492" class="detail">POST /api/chat, NDJSON</text>
+    <text x="1168" y="513" class="path">google_colab.ipynb · core/llm.py</text>
+  </g>
+
+  <!-- 6. Brain sentence buffer -->
+  <g>
+    <rect x="790" y="370" width="300" height="150" rx="14" fill="#ffffff" stroke="#cbd5e1" stroke-width="2"/>
+    <rect x="791" y="386" width="4" height="118" rx="2" fill="#64748b"/>
+    <text x="808" y="403" class="title">6. Brain: сборка фраз</text>
+    <text x="808" y="426" class="sub">токены → предложения</text>
+    <text x="808" y="454" class="detail">копит токены в буфер</text>
+    <text x="808" y="473" class="detail">режет по «.», «!», «?»</text>
+    <text x="808" y="492" class="detail">полный ответ → в контекст</text>
+    <text x="808" y="513" class="path">services/brain.py</text>
+  </g>
+
+  <!-- 7. TTSPlayer -->
+  <g>
+    <rect x="430" y="370" width="300" height="150" rx="14" fill="#ffffff" stroke="#cbd5e1" stroke-width="2"/>
+    <rect x="431" y="386" width="4" height="118" rx="2" fill="#64748b"/>
+    <text x="448" y="403" class="title">7. TTSPlayer</text>
+    <text x="448" y="426" class="sub">очередь на озвучку</text>
+    <text x="448" y="454" class="detail">asyncio.Queue, максимум 10</text>
+    <text x="448" y="473" class="detail">одна фраза за раз</text>
+    <text x="448" y="492" class="detail">пауза 0.3 с между фразами</text>
+    <text x="448" y="513" class="path">services/tts_player.py</text>
+  </g>
+
+  <!-- 8. Silero -->
+  <g>
+    <rect x="70" y="370" width="300" height="150" rx="14" fill="#f0fdf4" stroke="#22c55e" stroke-width="2"/>
+    <rect x="71" y="386" width="4" height="118" rx="2" fill="#16a34a"/>
+    <text x="88" y="403" class="title">8. Silero TTS</text>
+    <text x="88" y="426" class="sub">текст → звук, локально</text>
+    <text x="88" y="454" class="detail">ONNX, русский, голос xenia</text>
+    <text x="88" y="473" class="detail">цифры → слова, латиница вырезается</text>
+    <text x="88" y="492" class="detail">audio: float32, 48 кГц, mono</text>
+    <text x="88" y="513" class="path">core/tts/silero_engine.py</text>
+  </g>
+
+  <!-- стрелки ряд 2 -->
+  <path d="M1150,445 L1090,445" fill="none" stroke="#64748b" stroke-width="2.5" marker-end="url(#arr)"/>
+  <text x="1120" y="428" class="label" text-anchor="middle">токены</text>
+
+  <path d="M790,445 L730,445" fill="none" stroke="#64748b" stroke-width="2.5" marker-end="url(#arr)"/>
+  <text x="760" y="428" class="label" text-anchor="middle">фразы</text>
+
+  <path d="M430,445 L370,445" fill="none" stroke="#64748b" stroke-width="2.5" marker-end="url(#arr)"/>
+  <text x="400" y="428" class="label" text-anchor="middle">текст</text>
+
+  <!-- вниз: аудио -->
+  <path d="M220,520 L220,610" fill="none" stroke="#64748b" stroke-width="2.5" marker-end="url(#arr)"/>
+  <text x="232" y="570" class="label">аудио</text>
+
+  <!-- ===================== РЯД 3 ===================== -->
+
+  <!-- 9. AudioOutput -->
+  <g>
+    <rect x="70" y="610" width="300" height="150" rx="14" fill="#f0fdf4" stroke="#22c55e" stroke-width="2"/>
+    <rect x="71" y="626" width="4" height="118" rx="2" fill="#16a34a"/>
+    <text x="88" y="643" class="title">9. AudioOutput</text>
+    <text x="88" y="666" class="sub">подгонка под устройство</text>
+    <text x="88" y="694" class="detail">ресемплинг под частоту кабеля</text>
+    <text x="88" y="713" class="detail">mono → stereo</text>
+    <text x="88" y="732" class="detail">отдельный поток + очередь</text>
+    <text x="88" y="753" class="path">core/audio/output.py</text>
+  </g>
+
+  <!-- 10. VB-Cable -->
+  <g>
+    <rect x="430" y="610" width="300" height="150" rx="14" fill="#f0fdf4" stroke="#22c55e" stroke-width="2"/>
+    <rect x="431" y="626" width="4" height="118" rx="2" fill="#16a34a"/>
+    <text x="448" y="643" class="title">10. VB-Cable Input</text>
+    <text x="448" y="666" class="sub">виртуальный аудиокабель</text>
+    <text x="448" y="694" class="detail">ищет «HI-FI CABLE INPUT»</text>
+    <text x="448" y="713" class="detail">WASAPI, PCM float32</text>
+    <text x="448" y="732" class="detail">громкость через pycaw</text>
+    <text x="448" y="753" class="path">Windows · VB-Audio Hi-Fi Cable</text>
+  </g>
+
+  <!-- 11. Приложение -->
+  <g>
+    <rect x="790" y="610" width="300" height="150" rx="14" fill="#faf5ff" stroke="#a855f7" stroke-width="2"/>
+    <rect x="791" y="626" width="4" height="118" rx="2" fill="#7e22ce"/>
+    <text x="808" y="643" class="title">11. Приложение</text>
+    <text x="808" y="666" class="sub">потребитель звука</text>
+    <text x="808" y="694" class="detail">OBS / VRChat / Discord</text>
+    <text x="808" y="713" class="detail">выбирает «Hi-Fi Cable Output»</text>
+    <text x="808" y="732" class="detail">как микрофон персонажа</text>
+    <text x="808" y="753" class="path">внешняя программа</text>
+  </g>
+
+  <!-- 12. Результат -->
+  <g>
+    <rect x="1150" y="610" width="300" height="150" rx="14" fill="#faf5ff" stroke="#a855f7" stroke-width="2"/>
+    <rect x="1151" y="626" width="4" height="118" rx="2" fill="#7e22ce"/>
+    <text x="1168" y="643" class="title">12. Результат</text>
+    <text x="1168" y="666" class="sub">что получается в итоге</text>
+    <text x="1168" y="694" class="detail">голос персонажа в эфире</text>
+    <text x="1168" y="713" class="detail">текст ответа — в консоли и логах</text>
+    <text x="1168" y="732" class="detail">память — 10 последних сообщений</text>
+    <text x="1168" y="753" class="path">logs/ГГГГ-ММ-ДД/run_ЧЧ-ММ-СС.log</text>
+  </g>
+
+  <!-- стрелки ряд 3 -->
+  <path d="M370,685 L430,685" fill="none" stroke="#64748b" stroke-width="2.5" marker-end="url(#arr)"/>
+  <text x="400" y="668" class="label" text-anchor="middle">PCM</text>
+
+  <path d="M730,685 L790,685" fill="none" stroke="#64748b" stroke-width="2.5" marker-end="url(#arr)"/>
+  <text x="760" y="668" class="label" text-anchor="middle">звук</text>
+
+  <path d="M1090,685 L1150,685" fill="none" stroke="#64748b" stroke-width="2.5" marker-end="url(#arr)"/>
+  <text x="1120" y="668" class="label" text-anchor="middle">голос</text>
+
+  <!-- ===================== КОНФИГУРАЦИЯ ===================== -->
+
+  <rect x="70" y="800" width="1380" height="72" rx="12" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5" stroke-dasharray="6 5"/>
+  <text x="90" y="825" font-family="Segoe UI, Arial, sans-serif" font-size="13" font-weight="600" fill="#0f172a">Что можно менять без кода</text>
+  <text x="90" y="847" class="detail">config/system.yaml — характер персонажа   •   config/tts.yaml — движок, голос, аудио   •   .env → OLLAMA_BASE_URL — адрес Colab</text>
+  <text x="90" y="865" class="detail">tts_models/silero_onnx/ — ONNX-модели Silero   •   logs/ — логи каждого запуска</text>
+
+  <text x="70" y="902" class="foot">Схема актуальна для main.py. Файл pipeline/stream_loop.py и ТЗ в services/README.md — не текущий пайплайн.</text>
+</svg>

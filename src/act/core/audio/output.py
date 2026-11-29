@@ -65,6 +65,10 @@ class _AudioWriter:
             raise self._exc
         self._queue.put(chunk)
 
+    @property
+    def is_aborted(self) -> bool:
+        return self._aborted.is_set()
+    
     def abort(self) -> None:
         """Синхронно обрывает стрим и очищает очередь."""
         if self._aborted.is_set():
@@ -178,7 +182,7 @@ class AudioOutput:
         stream_failed = False
         try:
             async for audio, sr in chunks:
-                if writer._aborted.is_set():
+                if writer.is_aborted:
                     break
                 if audio is None or len(audio) == 0:
                     continue
