@@ -24,6 +24,11 @@ class TTSPlayer:
         self._maxsize = maxsize
         self._lock = asyncio.Lock()
 
+    def skip(self) -> None:
+        """Очистить очередь предложений и мгновенно оборвать текущий звук."""
+        self._clear_queue()
+        self.output.abort()
+
     async def start(self) -> None:
         async with self._lock:
             if self._started:

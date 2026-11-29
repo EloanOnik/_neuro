@@ -15,10 +15,10 @@ class LLMClient:
 
     def __init__(
         self,
-        model: str = "gemma3:12b", # qwen2.5:3b
-        url: str | None = None, # http://localhost:11434/api/chat
-        timeout: float = 180.0,
-        keep_alive: str = "30m",
+        model: str = "qwen2.5:3b", # qwen2.5:3b gemma3:12b
+        url: str | None = "http://localhost:11434/", # http://localhost:11434/api/chat
+        timeout: float = 60.0,
+        keep_alive: str = "10m",
     ):
         self.model = model
         # Берём из аргумента, иначе из env, иначе localhost
@@ -56,7 +56,7 @@ class LLMClient:
 
     async def load_stream_model(self) -> bool:
         """Прогревает модель в память (пустой запрос)."""
-        logger.debug("LLM.load_stream_model: прогрев модели {}", self.model)
+        logger.debug("LLM.load_stream_model: прогрев модели {} по адресу {}", self.model, self.url)
         client = await self._get_stream_client() #Возможно гонка
         try:
             response = await client.post(
@@ -76,8 +76,8 @@ class LLMClient:
                 logger.success("LLM.load_straem_model: модель {} загружена", self.model)
                 return True
             logger.error(
-                "LLM.load_straem_model: HTTP {} при прогреве модели: {}",
-                response.status_code, response.text[:500],
+                "LLM.load_stream_model: HTTP {} по URL {} при прогреве модели: {}",
+                response.status_code, self.url, response.text[:500],
             )
             return False
         except httpx.RequestError:
@@ -88,7 +88,7 @@ class LLMClient:
     async def stop_stream_client(self):
         logger.debug("LLM.stop_stream_client: выгрузка модели {}", self.model)
         client = await self._get_stream_client() #Возможно гонка       
-        #url = self.url.replace("/api/chat", "/api/generate")
+        # url = self.url.replace("/api/chat", "/api/generate") #
         url = f"{self.base_url}/api/generate"
         try:
             response = await client.post(

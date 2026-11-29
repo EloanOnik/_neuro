@@ -18,10 +18,12 @@ class Brain:
     def __init__(
         self,
         tts_player: TTSPlayer,
-        model: str = "gemma3:12b", # qwen2.5:3b
+        controller=None,
+        model: str = "qwen2.5:3b", # gemma3:12b
         path_system_prompt: str | Path = PROJECT_ROOT / "config" / "system.yaml",
     ):
         self.model = model
+        self.controller = controller
         self.queue: asyncio.Queue | None = None
         self.llm_client: LLMClient | None = None
         self.chat_context = ChatContext()
@@ -63,7 +65,12 @@ class Brain:
             logger.debug("Brain.stop: start не запустился, что бы выполнять stop")
             return
         self._started = False
-        # 1. Остановить приём новых сообщений
+
+        # 1. Мгновенно обрываем текущую генерацию LLM и озвучку
+        if self.controller:
+            self.controller.skip()
+
+        # 2. Дожидаемся выхода из цикла очереди
         if self._task:
             self._task.cancel()
             try:
@@ -71,11 +78,14 @@ class Brain:
             except asyncio.CancelledError:
                 pass
             self._task = None
+
+        # 3. Штатно выгружаем модель из памяти (теперь Ollama свободна и сделает это за ~1 сек)
         if self.llm_client:
             try:
                 await self.llm_client.stop_stream_client()
             finally:
                 await self.llm_client.close_stream_client()
+
         self.queue = None
         self.llm_client = None
         logger.info("Brain: остановлен")
@@ -84,6 +94,8 @@ class Brain:
     def enqueue(self, user: str, text: str, meta: dict):
         if self.queue is None or not self._started:
             raise RuntimeError("Brain не запущен") 
+        if self.controller and self.controller.is_stopped:
+            return
             
         payload = {
             "user": user,
@@ -111,14 +123,34 @@ class Brain:
         while True:
             try:
                 item = await self.queue.get()
+                task: asyncio.Task | None = None
                 try:
-                    await self._handle_item(item)
+                    if self.controller and self.controller.is_stopped:
+                        continue
+
+                    task = asyncio.create_task(self._handle_item(item))
+                    if self.controller:
+                        self.controller.current_task = task
+                    await task
+                except asyncio.CancelledError:
+                    # Если отменили саму _process_queue (при Shutdown) — отменяем дочернюю задачу и выходим
+                    if task is not None and not task.done():
+                        task.cancel()
+                        try:
+                            await task
+                        except asyncio.CancelledError:
+                            pass
+                        raise
+                    # Иначе это штатный SKIP/STOP — продолжаем цикл очереди
+                    logger.debug("Brain: обработка сообщения прервана контроллером")
                 except Exception as e:
                     print(f"{type(e).__name__}: {e}")
                 finally:
+                    if self.controller:
+                        self.controller.current_task = None
                     self.queue.task_done()
             except asyncio.CancelledError:
-                logger.exception("Brain._process_queue: except CancelledError")
+                logger.info("Brain._process_queue: остановлен")
                 break
 
     async def _handle_item(self, item): # использует другие подметоды

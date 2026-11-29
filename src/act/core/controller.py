@@ -1,11 +1,13 @@
 import asyncio
 from loguru import logger
 
+
 class StreamController:
-    def __init__(self, audio_output):
-        self.audio_output = audio_output
+    def __init__(self, tts_player):
+        self.tts_player = tts_player
+        self.audio_output = tts_player.output
         self.is_muted: bool = False
-        self.stop_event = asyncio.Event()
+        self.is_stopped: bool = False
         self.current_task: asyncio.Task | None = None
 
     def toggle_mute(self) -> bool:
@@ -18,9 +20,13 @@ class StreamController:
         logger.warning("SKIP: прерываю текущую фразу")
         if self.current_task and not self.current_task.done():
             self.current_task.cancel()
-        self.audio_output.abort()
+        self.tts_player.skip()
 
-    def stop(self) -> None:
-        logger.warning("STOP: завершаю пайплайн")
-        self.skip()
-        self.stop_event.set()
+    def toggle_stop(self) -> bool:
+        self.is_stopped = not self.is_stopped
+        if self.is_stopped:
+            logger.warning("STOP: поток сообщений в LLM ОСТАНОВЛЕН")
+            self.skip()
+        else:
+            logger.warning("STOP: поток сообщений в LLM ВОЗОБНОВЛЁН")
+        return self.is_stopped

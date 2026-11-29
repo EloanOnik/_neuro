@@ -14,8 +14,6 @@ async def listen_control_commands(
 
     try:
         async for message in pubsub.listen():
-            if controller.stop_event.is_set():
-                break
             if message["type"] != "message":
                 continue
 
@@ -25,8 +23,7 @@ async def listen_control_commands(
             elif cmd == "mute":
                 controller.toggle_mute()
             elif cmd == "stop":
-                controller.stop()
-                break
+                controller.toggle_stop()
     except asyncio.CancelledError:
         pass
     finally:

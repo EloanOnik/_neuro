@@ -18,6 +18,8 @@ from act.core.tts.registry import create_engine
 from act.services.brain import Brain
 from act.services.tts_player import TTSPlayer
 from act.filter.filter_twitch_chat import FilterTwitchChat
+from act.adapters.redis_control import listen_control_commands
+from act.core.controller import StreamController
 
 # src/act/main.py -> parents[0]=src/act, parents[1]=src, parents[2]=корень проекта
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -62,6 +64,7 @@ async def _shutdown(
     tts: TTSPlayer | None,
     brain: Brain | None,
     chat: TwitchChat | None,
+    
 ) -> None:
     logger.info("Shutdown: останавливаю сервисы")
 
@@ -119,7 +122,10 @@ async def _async_main() -> None:
         await tts.start()
         logger.info(f"TTSPlayer запущен (engine={engine.name})")
 
-        brain = Brain(tts_player=tts)
+        controller = StreamController(tts)
+        control_task = asyncio.create_task(listen_control_commands(controller))
+
+        brain = Brain(tts_player=tts, controller=controller)
         await brain.start()
         logger.info("Brain запущен")
 
@@ -156,6 +162,12 @@ async def _async_main() -> None:
             #     logger.exception(f"Не удалось обработать сообщение от {user}")
 
     finally:
+        if control_task is not None:
+            control_task.cancel()
+            try:
+                await control_task
+            except asyncio.CancelledError:
+                pass
         await _shutdown(tts, brain, chat)
 
 

@@ -6,20 +6,16 @@ def main() -> None:
     channel = "act:control"
 
     print("=== ПУЛЬТ ACT ===")
-    print("[S] Skip  |  [M] Mute  |  [Q] Stop")
+    print("[S] Skip  |  [M] Mute  |  [Q] Stop/Resume LLM  |  [Ctrl+C] Выход из пульта")
 
     while True:
         key = msvcrt.getch().decode("utf-8", errors="ignore").lower()
-        if key == "s" or key == "ы":
+        if key in ("s", "ы"):
             r.publish(channel, "skip")
             print("-> SKIP")
-        elif key == "m" or key == "ь":
+        elif key in ("m", "ь"):
             r.publish(channel, "mute")
             print("-> MUTE")
-        elif key == "q" or key == "й":
+        elif key in ("q", "й"):
             r.publish(channel, "stop")
-            print("-> STOP")
-            break
-
-if __name__ == "__main__":
-    main()
+            print("-> STOP / RESUME")

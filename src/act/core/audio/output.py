@@ -18,7 +18,7 @@ from scipy.signal import resample_poly
 class _AudioWriter:
     """Отдельный поток: держит OutputStream и пишет в него из очереди."""
 
-    def __init__(self, device_index: int, samplerate: int, channels: int):
+    def __init__(self, owner: "AudioOutput", device_index: int, samplerate: int, channels: int):
         self._queue: queue.Queue[np.ndarray | None] = queue.Queue()
         self._device = device_index
         self._samplerate = samplerate
@@ -27,6 +27,7 @@ class _AudioWriter:
         self._aborted = threading.Event()
         self._done = threading.Event()
         self._exc: BaseException | None = None
+        self._owner = owner
         self._thread = threading.Thread(
             target=self._run, daemon=True, name="AudioWriter"
         )
@@ -47,6 +48,8 @@ class _AudioWriter:
                     chunk = self._queue.get()
                     if chunk is None or self._aborted.is_set():
                         break
+                    if self._owner.muted:
+                        chunk = np.zeros_like(chunk)
                     out.write(chunk)
         except sd.PortAudioError:
             # Возникает при синхронном out.abort() во время out.write() — это штатно
@@ -110,8 +113,9 @@ class AudioOutput:
         self.target_sr = target_sr
         self.target_ch = target_ch
         self.device_index = device_index
-        self._volume_ctrl: POINTER(IAudioEndpointVolume) | None = None
+        self.muted: bool = False
         self._active_writer: _AudioWriter | None = None
+        self._volume_ctrl: POINTER(IAudioEndpointVolume) | None = None
 
     def find_vbcable_devices(self) -> bool:
         self.device_index = None
@@ -148,6 +152,7 @@ class AudioOutput:
 
     def set_volume(self, volume: float) -> None:
         """0.0..1.0. Синхронный. Немедленно применяется к устройству."""
+        self.muted = float(volume) <= 0.0
         volume = max(0.0, min(1.0, float(volume)))
         if self._volume_ctrl is None and self.device_index is not None:
             self._bind_volume_control(sd.query_devices(self.device_index)["name"])
@@ -175,7 +180,7 @@ class AudioOutput:
         if self.device_index is None:
             raise RuntimeError("AudioOutput: device_index не задан")
 
-        writer = _AudioWriter(self.device_index, self.target_sr, self.target_ch)
+        writer = _AudioWriter(self, self.device_index, self.target_sr, self.target_ch)
         self._active_writer = writer
         writer.start()
 
