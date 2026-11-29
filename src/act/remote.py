@@ -10,13 +10,13 @@ def main() -> None:
 
     while True:
         key = msvcrt.getch().decode("utf-8", errors="ignore").lower()
-        if key == "s":
+        if key == "s" or key == "ы":
             r.publish(channel, "skip")
             print("-> SKIP")
-        elif key == "m":
+        elif key == "m" or key == "ь":
             r.publish(channel, "mute")
             print("-> MUTE")
-        elif key == "q":
+        elif key == "q" or key == "й":
             r.publish(channel, "stop")
             print("-> STOP")
             break
