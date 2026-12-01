@@ -106,7 +106,7 @@ class LLMClient:
                 )
                 print(f"llm: class LLMClient: method stop_stream_client: вернул статус {response.status_code}: {response.text}")
                 return False
-            logger.debug("LLM.stop_stream_client: модель выгружена")
+            logger.info("LLM.stop_stream_client: модель {} выгружена", self.model)
             return True
         except httpx.RequestError:
             logger.exception("LLM.stop_stream_client: не удалось выгрузить модель")

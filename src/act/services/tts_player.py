@@ -51,6 +51,7 @@ class TTSPlayer:
             if not self._started:
                 return
             self._started = False
+            self.output.abort()
             if self._task:
                 self._task.cancel()
                 try:

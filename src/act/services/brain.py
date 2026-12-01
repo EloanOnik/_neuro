@@ -1,6 +1,7 @@
 # src/act/services/brain.py
 import asyncio
 import time
+from contextlib import aclosing
 from pathlib import Path
 
 import yaml
@@ -32,6 +33,7 @@ class Brain:
         self.path_system_prompt = Path(path_system_prompt)
         self.system_prompt = self._load_system_prompt()
         self._started = False
+        self._stopping = False
         self._maxsize = 10
 
     def _load_system_prompt(self) -> str:
@@ -55,6 +57,7 @@ class Brain:
             self.llm_client = None
             raise RuntimeError("Не удалось загрузить модель LLM. Выход из start (brain)")
         self.queue = asyncio.Queue(maxsize=self._maxsize)
+        self._stopping = False
         logger.info("Brain.start: Успешно")
         # запустить фоновую задачу обработки очереди
         self._task = asyncio.create_task(self._process_queue())
@@ -65,35 +68,73 @@ class Brain:
             logger.debug("Brain.stop: start не запустился, что бы выполнять stop")
             return
         self._started = False
+        self._stopping = True
+        self.clear_queue()
 
-        # 1. Мгновенно обрываем текущую генерацию LLM и озвучку
-        if self.controller:
-            self.controller.skip()
+        # 1. Сначала гасим звук и запрещаем воркеру брать новые сообщения.
+        #    Важно НЕ звать controller.skip(): он отменяет дочернюю задачу
+        #    раньше воркера, и тогда отмена воркера ошибочно принимается
+        #    за обычный skip и проглатывается.
+        try:
+            self.tts_player.skip()
+        except Exception:
+            logger.exception("Brain.stop: ошибка при очистке TTS")
 
-        # 2. Дожидаемся выхода из цикла очереди
+        # 2. Отменяем текущую обработку и сам воркер, но с таймаутом:
+        #    shutdown не должен зависнуть, даже если LLM-стрим не закрылся.
+        current = self.controller.current_task if self.controller else None
+        if current is not None and not current.done():
+            current.cancel()
+
         if self._task:
             self._task.cancel()
             try:
-                await self._task
+                _, pending = await asyncio.wait({self._task}, timeout=10.0)
             except asyncio.CancelledError:
-                pass
+                pending = set()
+            if pending:
+                logger.warning("Brain.stop: воркер не остановился за 10 секунд")
             self._task = None
+            if self.controller:
+                self.controller.current_task = None
 
-        # 3. Штатно выгружаем модель из памяти (теперь Ollama свободна и сделает это за ~1 сек)
+        # 3. Выгружаем модель в любом случае, даже если воркер не остановился.
         if self.llm_client:
             try:
-                await self.llm_client.stop_stream_client()
+                await asyncio.wait_for(
+                    self.llm_client.stop_stream_client(),
+                    timeout=12.0,
+                )
+            except asyncio.TimeoutError:
+                logger.error("Brain.stop: выгрузка модели не уложилась в 12 секунд")
+            except Exception:
+                logger.exception("Brain.stop: ошибка при выгрузке модели")
             finally:
-                await self.llm_client.close_stream_client()
+                try:
+                    await self.llm_client.close_stream_client()
+                except Exception:
+                    logger.exception("Brain.stop: ошибка при закрытии HTTP-клиента")
 
         self.queue = None
         self.llm_client = None
         logger.info("Brain: остановлен")
         
 
+    def clear_queue(self) -> None:
+        if self.queue is None:
+            return
+        while not self.queue.empty():
+            try:
+                self.queue.get_nowait()
+                self.queue.task_done()
+            except asyncio.QueueEmpty:
+                break
+
     def enqueue(self, user: str, text: str, meta: dict):
         if self.queue is None or not self._started:
             raise RuntimeError("Brain не запущен") 
+        if self._stopping:
+            return
         if self.controller and self.controller.is_stopped:
             return
             
@@ -120,9 +161,17 @@ class Brain:
 
     async def _process_queue(self):
         print("Brain: _process_queue запущен")
+        queue = self.queue
+        assert queue is not None
         while True:
             try:
-                item = await self.queue.get()
+                item = await queue.get()
+
+                # Пока ждали сообщение, мог начаться shutdown.
+                if self._stopping:
+                    queue.task_done()
+                    break
+
                 task: asyncio.Task | None = None
                 try:
                     if self.controller and self.controller.is_stopped:
@@ -133,22 +182,23 @@ class Brain:
                         self.controller.current_task = task
                     await task
                 except asyncio.CancelledError:
-                    # Если отменили саму _process_queue (при Shutdown) — отменяем дочернюю задачу и выходим
-                    if task is not None and not task.done():
-                        task.cancel()
-                        try:
-                            await task
-                        except asyncio.CancelledError:
-                            pass
+                    if self._stopping:
+                        # Это остановка приложения, а не SKIP: выходим из цикла.
+                        if task is not None and not task.done():
+                            task.cancel()
+                            try:
+                                await task
+                            except asyncio.CancelledError:
+                                pass
                         raise
-                    # Иначе это штатный SKIP/STOP — продолжаем цикл очереди
+                    # Иначе это штатный SKIP — продолжаем цикл очереди.
                     logger.debug("Brain: обработка сообщения прервана контроллером")
                 except Exception as e:
                     print(f"{type(e).__name__}: {e}")
                 finally:
                     if self.controller:
                         self.controller.current_task = None
-                    self.queue.task_done()
+                    queue.task_done()
             except asyncio.CancelledError:
                 logger.info("Brain._process_queue: остановлен")
                 break
@@ -157,7 +207,10 @@ class Brain:
         """Оркестратор Brain: промпт → LLM → TTS → контекст."""
         prompt = self._build_prompt(item) # создать промпт 
         tokens = self._stream_llm(prompt) # просто вывод НЕ ДОБАВЛЯТЬ await
-        answer = await self._flush_tts_buffer(tokens) # собирает предложения из токенов -> озвучивает -> выдает полный ответ llm для input context
+        # aclosing гарантирует, что при отмене задачи HTTP-стрим Ollama
+        # будет закрыт сразу, а не после сборки мусора.
+        async with aclosing(tokens) as stream:
+            answer = await self._flush_tts_buffer(stream) # собирает предложения из токенов -> озвучивает -> выдает полный ответ llm для input context
         self.chat_context.add_user_message(item["text"]) # добавляет наш запрос в context
         self.chat_context.add_assistant_message(answer) # добавляет ответ LLM в контекст
 
