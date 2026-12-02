@@ -107,6 +107,7 @@ async def _async_main() -> None:
     brain: Brain | None = None
     chat: TwitchChat | None = None
     chat_filter: FilterTwitchChat | None = None
+    control_task: asyncio.Task | None = None
 
     try:
         cfg = TTSConfig.load(PROJECT_ROOT / "config" / "tts.yaml")
@@ -164,11 +165,17 @@ async def _async_main() -> None:
     finally:
         if control_task is not None:
             control_task.cancel()
-            try:
-                await control_task
-            except asyncio.CancelledError:
-                pass
-        await _shutdown(tts, brain, chat)
+
+        try:
+            await _shutdown(tts, brain, chat)
+        finally:
+            if control_task is not None:
+                try:
+                    await asyncio.wait_for(control_task, timeout=3.0)
+                except (asyncio.CancelledError, TimeoutError):
+                    pass
+                except Exception:
+                    logger.exception("Redis-пульт: ошибка при остановке")
 
 
 def main() -> None:
