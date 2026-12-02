@@ -1,6 +1,7 @@
 # src/act/services/brain.py
 import asyncio
 import time
+import re
 from contextlib import aclosing
 from pathlib import Path
 
@@ -35,6 +36,16 @@ class Brain:
         self._started = False
         self._stopping = False
         self._maxsize = 10
+        self._NEWLINES = re.compile(r"[\r\n]+")
+
+    def _sanitize_user(self, user: str, limit: int = 32) -> str:
+        if not user:
+            return "anon"
+        user = self._NEWLINES.sub(" ", user).strip()
+        return user[:limit] or "anon"
+
+    def _format_user_turn(self, item) -> str:
+        return f"{self._sanitize_user(item['user'])}: {item['text']}"
 
     def _load_system_prompt(self) -> str:
         with self.path_system_prompt.open(encoding="utf-8") as f:
@@ -211,7 +222,7 @@ class Brain:
         # будет закрыт сразу, а не после сборки мусора.
         async with aclosing(tokens) as stream:
             answer = await self._flush_tts_buffer(stream) # собирает предложения из токенов -> озвучивает -> выдает полный ответ llm для input context
-        self.chat_context.add_user_message(item["text"]) # добавляет наш запрос в context
+        self.chat_context.add_user_message(self._format_user_turn(item)) # добавляет наш запрос в context
         self.chat_context.add_assistant_message(answer) # добавляет ответ LLM в контекст
 
         await self.tts_player.wait_until_done()
@@ -224,7 +235,7 @@ class Brain:
         messages = []
         messages.append({"role": "system", "content": self.system_prompt})
         messages.extend(self.chat_context.get_all())
-        messages.append({"role": "user", "content": item["text"]})
+        messages.append({"role": "user", "content": self._format_user_turn(item)})
         return messages
 
 
