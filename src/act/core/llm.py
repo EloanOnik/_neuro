@@ -56,7 +56,7 @@ class LLMClient:
 
     async def load_stream_model(self) -> bool:
         """Прогревает модель в память (пустой запрос)."""
-        logger.debug("LLM.load_stream_model: прогрев модели {} по адресу {}", self.model, self.url)
+        logger.debug("LLMClient.load_stream_model: прогрев модели {} по адресу {}", self.model, self.url)
         client = await self._get_stream_client() #Возможно гонка
         try:
             response = await client.post(
@@ -69,24 +69,24 @@ class LLMClient:
                 },
             )
             logger.debug(
-                "LLM.load_straem_model: HTTP {} body={!r}",
+                "LLMClient.load_straem_model: HTTP {} body={!r}",
                 response.status_code, response.text[:200],
             )
             if response.status_code == 200:
-                logger.success("LLM.load_straem_model: модель {} загружена", self.model)
+                logger.success("LLMClient.load_straem_model: модель {} загружена", self.model)
                 return True
             logger.error(
-                "LLM.load_stream_model: HTTP {} по URL {} при прогреве модели: {}",
+                "LLMClient.load_stream_model: HTTP {} по URL {} при прогреве модели: {}",
                 response.status_code, self.url, response.text[:500],
             )
             return False
         except httpx.RequestError:
-            logger.exception("LLM.load_straem_model: сетевая ошибка при прогреве модели")
+            logger.exception("LLMClient.load_straem_model: сетевая ошибка при прогреве модели")
             return False
 
 
     async def stop_stream_client(self):
-        logger.debug("LLM.stop_stream_client: выгрузка модели {}", self.model)
+        logger.debug("LLMClient.stop_stream_client: выгрузка модели {}", self.model)
         client = await self._get_stream_client() #Возможно гонка       
         # url = self.url.replace("/api/chat", "/api/generate") #
         url = f"{self.base_url}/api/generate"
@@ -101,21 +101,24 @@ class LLMClient:
             )
             if response.status_code >=400:
                 logger.error(
-                    "LLM.stop_stream_client: HTTP {} при выгрузке: {}",
+                    "LLMClients.stop_stream_client: HTTP {} при выгрузке: {}",
                     response.status_code, response.text[:500],
                 )
-                print(f"llm: class LLMClient: method stop_stream_client: вернул статус {response.status_code}: {response.text}")
+                logger.debug(
+                    "LLMClient.stop_stream_client: вернул статус {}: {}",
+                    response.status_code, response.text
+                )
                 return False
-            logger.info("LLM.stop_stream_client: модель {} выгружена", self.model)
+            logger.info("LLMClient.stop_stream_client: модель {} выгружена", self.model)
             return True
         except httpx.RequestError:
-            logger.exception("LLM.stop_stream_client: не удалось выгрузить модель")
+            logger.exception("LLMClient.stop_stream_client: не удалось выгрузить модель")
             return False
 
 
     async def stream_ask_generator(self, message: list):
         """Отправляет запрос и возвращает токены ответа."""
-        logger.debug("LLM.stream: начало ({} сообщений в контексте)", len(message))
+        logger.debug("LLMClient.stream_ask_generator: начало ({} сообщений в контексте)", len(message))
         client = await self._get_stream_client()
         tokens_count = 0
         finished_cleanly = False
@@ -134,20 +137,20 @@ class LLMClient:
                 if response.status_code >= 400:
                     body = await response.aread()
                     logger.error(
-                        "LLM.stream: HTTP {} body={!r}",
+                        "LLMClient.stream_ask_generator: HTTP {} body={!r}",
                         response.status_code, body[:500],
                     )
                     response.raise_for_status()
 
                 async for line in response.aiter_lines():
                     if not line.strip():
-                        logger.trace("LLM.stream: пустая строка, пропускаю")
+                        logger.trace("LLMClient.stream_ask_generator: пустая строка, пропускаю")
                         continue
 
                     try:
                         chunk = json.loads(line)
                     except json.JSONDecodeError:
-                        logger.warning("LLM.stream: не-JSON строка: {!r}", line[:200])
+                        logger.warning("LLMClient.stream_ask_generator: не-JSON строка: {!r}", line[:200])
                         continue
 
                     if chunk.get("done") is True:
@@ -160,16 +163,16 @@ class LLMClient:
                         yield token
 
         except httpx.HTTPStatusError:
-            logger.exception("LLM.stream: HTTP-ошибка во время стрима")
+            logger.exception("LLMClient.stream_ask_generator: HTTP-ошибка во время стрима")
             raise
         except httpx.RequestError:
-            logger.exception("LLM.stream: сетевая ошибка во время стрима")
+            logger.exception("LLMClient.stream_ask_generator: сетевая ошибка во время стрима")
             raise
         finally:
             if finished_cleanly:
-                logger.debug("LLM.stream: завершено чисто, токенов={}", tokens_count)
+                logger.debug("LLMClient.stream_ask_generator: завершено чисто, токенов={}", tokens_count)
             else:
                 logger.warning(
-                    "LLM.stream: оборвано без 'done: true', токенов={}",
+                    "LLMClient.stream_ask_generator: оборвано без 'done: true', токенов={}",
                     tokens_count,
                 )

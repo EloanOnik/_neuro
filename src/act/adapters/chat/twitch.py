@@ -4,7 +4,7 @@ import socket
 import ssl
 import threading
 
-"""Блокировка потока, переписать на асинхронность no gil"""
+from loguru import logger
 
 class TwitchChat:
     # Настройки подключения
@@ -48,7 +48,7 @@ class TwitchChat:
             name=f"TwitchChat-{self.chan}"
         )
         self._thread.start()
-        print(f"Чат {self.chan} запущен в отдельном потоке")
+        logger.info("Чат {} запущен в отдельном потоке", self.chan)
 
 
     def stop(self):
@@ -70,7 +70,7 @@ class TwitchChat:
         secure_sock.send(f"NICK {self.nick}\r\n".encode("utf-8"))
         secure_sock.send(f"JOIN {self.chan}\r\n".encode("utf-8"))
 
-        print(f"Успешно подключились к чату {self.chan}. Ожидание сообщений...")
+        logger.info("Успешно подключились к чату {}. Ожидание сообщений...", self.chan)
 
         secure_sock.settimeout(1.0)
 
@@ -100,7 +100,7 @@ class TwitchChat:
                         self.message_queue.put(f"[{username}]: {message}")
 
             except KeyboardInterrupt:
-                print("\nОтключение от чата...")
+                logger.info("Отключение от чата...")
                 secure_sock.close()
                 break
 
@@ -126,7 +126,7 @@ if __name__ == "__main__":
     while True:
         try:
             msg = chat.message_queue.get(timeout=1)
-            print(f"Получил из очереди: {msg}")
+            logger.info("Получил из очереди: {}", msg)
         except queue.Empty:
             pass
 

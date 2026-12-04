@@ -6,6 +6,7 @@ import numpy as np
 from kokoro_onnx import Kokoro
 
 from act.core.tts.base import TTSCapabilities
+from loguru import logger
 
 
 class KokoroEngine:
@@ -45,7 +46,7 @@ class KokoroEngine:
             self._kokoro = Kokoro(
                 str(self._model_path), str(self._voices_path)
             )
-        print(f"KokoroEngine: загружен ({self._model_path.name})")
+        logger.info(f"KokoroEngine: загружен ({self._model_path.name})")
 
     async def unload(self) -> None:
         self._kokoro = None
