@@ -5,7 +5,7 @@ from pathlib import Path
 from loguru import logger
 
 
-def StreamLoop(log_dir: Path) -> None:
+def setup_loguru(log_dir: Path) -> None:
     """Настраивает Loguru: файл в папке с датой + отдельный файл на запуск + консоль."""
     logger.remove()
 

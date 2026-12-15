@@ -11,9 +11,14 @@ from loguru import logger
 from act.core.context import ChatContext
 from act.core.llm import LLMClient
 from act.services.tts_player import TTSPlayer
+from act.core.tools import registry, executor
 
 # src/act/services/brain.py -> parents[0]=services, [1]=act, [2]=src, [3]=корень проекта
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
+
+# _ACTION_RE = __import__("re").compile(r"^\s*\[ACTION:\s*(\w+)\s+(\w+)\s*\]\s*")
+_ACTION_RE = re.compile(r"^\s*\[ACTION:\s*([^\]]+?)\s*\]\s*")
+_ACTION_PREFIX = "[ACTION:"
 
 
 class Brain:
@@ -21,7 +26,7 @@ class Brain:
         self,
         tts_player: TTSPlayer,
         controller=None,
-        model: str = "qwen2.5:3b", # gemma3:12b
+        model: str = "gemma3:12b", # qwen2.5:3b
         path_system_prompt: str | Path = PROJECT_ROOT / "config" / "system.yaml",
     ):
         self.model = model
@@ -37,6 +42,7 @@ class Brain:
         self._stopping = False
         self._maxsize = 10
         self._NEWLINES = re.compile(r"[\r\n]+")
+        
 
     def _sanitize_user(self, user: str, limit: int = 32) -> str:
         if not user:
@@ -245,27 +251,112 @@ class Brain:
         
 
 
-    async def _flush_tts_buffer(self, tokens_async_iterator):# получает ответ llm из очереди его ответов
-        """join tokens in sentence + speak + full ollama output"""
-        #создать буфер для накопления токенов
-        #передавать накопленные токены из буфера в tts при накоплении полного предложения
-        #накапливать полный ответ LLM для дальнейшой записи в контекстное окно и предачи дальше
+    # async def _flush_tts_buffer(self, tokens_async_iterator):# получает ответ llm из очереди его ответов
+    #     """join tokens in sentence + speak + full ollama output"""
+    #     #создать буфер для накопления токенов
+    #     #передавать накопленные токены из буфера в tts при накоплении полного предложения
+    #     #накапливать полный ответ LLM для дальнейшой записи в контекстное окно и предачи дальше
+    #     buffer = ""
+    #     full_response = ""
+
+    #     async for token in tokens_async_iterator:
+    #         print(token, end="", flush=True)
+    #         buffer += token
+    #         full_response += token
+    #         if buffer.endswith(('.', '!', '?')):
+    #             await self.tts_player.speak(buffer)
+    #             buffer = ""
+    #     print()
+
+    #     if len(buffer) != 0:
+    #         await self.tts_player.speak(buffer)
+    #         buffer = ""
+
+    #     return full_response
+
+    async def _flush_tts_buffer(self, tokens_async_iterator):
+        """
+        Токены LLM → предложения → TTS.
+        [ACTION: tool arg] в начале ответа парсится, валидируется и запускается
+        параллельно с TTS. В контекст (full_response) тег сохраняется — чтобы
+        модель видела собственные вызовы в истории.
+        """
         buffer = ""
         full_response = ""
+        action_resolved = False  # False → ещё ищем тег в начале ответа
 
         async for token in tokens_async_iterator:
             print(token, end="", flush=True)
             buffer += token
             full_response += token
-            if buffer.endswith(('.', '!', '?')):
+
+            # ── Детекция тега в начале ответа ──
+            if not action_resolved:
+                result = self._try_extract_action(buffer)
+                if result is not None:
+                    if result is not False:
+                        tool, arg = result
+                        self._dispatch_action(tool, arg)
+                        buffer = self._strip_action_tag(buffer)
+                    action_resolved = True
+                elif len(buffer) > 200:
+                    # Страховка: тег короткий, если его до сих пор нет — его не будет
+                    logger.warning("ACTION: тег не распознан за 200 символов")
+                    action_resolved = True
+
+            # ── Нарезка на предложения (как было, но не озвучиваем пустое/пунктуацию) ──
+            if buffer.endswith(('.', '!', '?')) and buffer.strip(' \t\n.,!?'):
                 await self.tts_player.speak(buffer)
                 buffer = ""
+
         print()
 
-        if len(buffer) != 0:
+        if buffer.strip(' \t\n.,!?'):
             await self.tts_player.speak(buffer)
-            buffer = ""
 
         return full_response
 
+
+    def _try_extract_action(self, buf: str):
+        """
+        Пытается распарсить [ACTION: tool arg] в начале буфера.
+
+        Возвращает:
+        - (tool, arg) — тег найден
+        - False       — точно НЕ тег (можно перестать проверять)
+        - None        — нужно ещё токенов
+        """
+        m = _ACTION_RE.match(buf)
+        if m:
+            return (m.group(1), m.group(2))
+
+        stripped = buf.lstrip()
+        if not stripped:
+            return None
+
+        if stripped[0] != "[":
+            return False  # первый непробельный символ не '[' → тега не будет
+
+        if len(stripped) < len(_ACTION_PREFIX):
+            return None if _ACTION_PREFIX.startswith(stripped) else False
+
+        if not stripped.startswith(_ACTION_PREFIX):
+            return False  # '[', но не '[ACTION:'
+
+        return None  # уже '[ACTION:', ждём завершения тега
+
+    def _strip_action_tag(self, buf: str) -> str:
+        m = _ACTION_RE.match(buf)
+        if m:
+            return buf[m.end():]
+        return buf
+
+    def _dispatch_action(self, tool: str, arg: str) -> None:
+        ok, reason = registry.validate(tool, arg)
+        if not ok:
+            logger.warning("ACTION rejected: {}", reason)
+            print(f"!!! ACTION REJECTED: {reason}", flush=True)
+            return
+        logger.info("ACTION dispatch: {}({})", tool, arg)
+        asyncio.create_task(executor.execute(tool, arg))
     

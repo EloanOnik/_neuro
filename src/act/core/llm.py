@@ -15,10 +15,10 @@ class LLMClient:
 
     def __init__(
         self,
-        model: str = "qwen2.5:3b", # qwen2.5:3b gemma3:12b
-        url: str | None = "http://localhost:11434/", # http://localhost:11434/api/chat
-        timeout: float = 60.0,
-        keep_alive: str = "10m",
+        model: str = "gemma3:12b", # qwen2.5:3b gemma3:12b
+        url: str | None = None, # http://localhost:11434/api/chat
+        timeout: float = 180.0,
+        keep_alive: str = "30m",
     ):
         self.model = model
         # Берём из аргумента, иначе из env, иначе localhost
