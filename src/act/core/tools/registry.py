@@ -14,7 +14,6 @@ class ToolSpec:
 TOOLS: dict[str, ToolSpec] = {
     "set_avatar":   ToolSpec("set_avatar",   "mood", {"happy", "sad", "angry", "neutral"}, "fast"),
     "play_sound":   ToolSpec("play_sound",   "name", {"laugh", "wow", "sigh", "applause"}, "governed"),
-    "change_scene": ToolSpec("change_scene", "name", {"chatting", "gameplay", "brb"},        "governed"),
 }
 
 

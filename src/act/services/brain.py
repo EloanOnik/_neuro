@@ -11,7 +11,8 @@ from loguru import logger
 from act.core.context import ChatContext
 from act.core.llm import LLMClient
 from act.services.tts_player import TTSPlayer
-from act.core.tools import registry, executor
+from act.core.tools import registry
+from act.core.tools.executor import Executor
 
 # src/act/services/brain.py -> parents[0]=services, [1]=act, [2]=src, [3]=корень проекта
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
@@ -26,6 +27,7 @@ class Brain:
         self,
         tts_player: TTSPlayer,
         controller=None,
+        executor=None,
         model: str = "gemma3:12b", # qwen2.5:3b
         path_system_prompt: str | Path = PROJECT_ROOT / "config" / "system.yaml",
     ):
@@ -42,6 +44,7 @@ class Brain:
         self._stopping = False
         self._maxsize = 10
         self._NEWLINES = re.compile(r"[\r\n]+")
+        self.executor = executor
         
 
     def _sanitize_user(self, user: str, limit: int = 32) -> str:
@@ -355,8 +358,17 @@ class Brain:
         ok, reason = registry.validate(tool, arg)
         if not ok:
             logger.warning("ACTION rejected: {}", reason)
-            print(f"!!! ACTION REJECTED: {reason}", flush=True)
+            return
+        if self.executor is None:
+            logger.warning("Executor не передан в Brain")
             return
         logger.info("ACTION dispatch: {}({})", tool, arg)
-        asyncio.create_task(executor.execute(tool, arg))
-    
+        task = asyncio.create_task(self.executor.execute(tool, arg))
+        task.add_done_callback(self._on_action_done)
+
+    def _on_action_done(self, task: asyncio.Task) -> None:
+        if task.cancelled():
+            return
+        exc = task.exception()
+        if exc is not None:
+            logger.exception("ACTION execute failed", exc_info=exc)

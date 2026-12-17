@@ -12,6 +12,8 @@ from act.adapters.redis_control import listen_control_commands
 from act.core.controller import StreamController
 from act.core.tts.factory import build_engine
 from act.core.setup_loguru import logger
+from act.adapters.avatar_ws import AvatarClient
+from act.core.tools.executor import Executor
 
 
 class StreamLoop:
@@ -22,6 +24,7 @@ class StreamLoop:
         self.chat = None
         self.controller = None
         self.control_task = None
+        self.avatar = None
         self.chat_filter = FilterTwitchChat()
 
     async def stop(self):
@@ -51,6 +54,12 @@ class StreamLoop:
                     logger.info("TwitchChat: остановлен")
                 except Exception:
                     logger.exception("TwitchChat: ошибка при остановке")
+                    
+            if self.avatar is not None:
+                try:
+                    await self.avatar.stop()
+                except Exception:
+                    logger.exception("AvatarClient: ошибка при остановке")
 
             logger.info("stop завершён")
         finally:
@@ -97,7 +106,11 @@ class StreamLoop:
         self.controller = StreamController(self.tts)
         self.control_task = asyncio.create_task(listen_control_commands(self.controller))
 
-        self.brain = Brain(tts_player=self.tts, controller=self.controller)
+        self.avatar = AvatarClient()
+        await self.avatar.start()
+        self.executor = Executor(self.avatar)
+
+        self.brain = Brain(tts_player=self.tts, controller=self.controller, executor=self.executor)
         await self.brain.start()
         logger.info("Brain запущен")
 
