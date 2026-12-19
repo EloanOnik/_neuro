@@ -11,8 +11,7 @@ from loguru import logger
 from act.core.context import ChatContext
 from act.core.llm import LLMClient
 from act.services.tts_player import TTSPlayer
-from act.core.tools import registry
-from act.core.tools.executor import Executor
+from act.core.tools import registry, executor
 
 # src/act/services/brain.py -> parents[0]=services, [1]=act, [2]=src, [3]=корень проекта
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
@@ -331,7 +330,7 @@ class Brain:
         """
         m = _ACTION_RE.match(buf)
         if m:
-            return (m.group(1), m.group(2))
+            return (m.group(1))
 
         stripped = buf.lstrip()
         if not stripped:
@@ -345,6 +344,10 @@ class Brain:
 
         if not stripped.startswith(_ACTION_PREFIX):
             return False  # '[', но не '[ACTION:'
+
+        if "]" in stripped:
+            logger.warning("Malformed ACTION tag (empty payload): %r", stripped)
+            return False
 
         return None  # уже '[ACTION:', ждём завершения тега
 

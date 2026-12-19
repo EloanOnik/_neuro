@@ -57,9 +57,6 @@ async def main():
             print(f"Прогон {i+1}: {ms:.2f} мс")
             await asyncio.sleep(0.2)
 
-        print(f"\nСреднее: {sum(results)/len(results):.2f} мс")
-        print(f"Мин:     {min(results):.2f} мс")
-        print(f"Макс:    {max(results):.2f} мс")
 
 
 if __name__ == "__main__":
