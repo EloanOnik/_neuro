@@ -324,32 +324,37 @@ class Brain:
         Пытается распарсить [ACTION: tool arg] в начале буфера.
 
         Возвращает:
-        - (tool, arg) — тег найден
-        - False       — точно НЕ тег (можно перестать проверять)
+        - (tool, arg) — тег найден и валиден
+        - False       — не тег или битый тег (см. warning)
         - None        — нужно ещё токенов
         """
         m = _ACTION_RE.match(buf)
         if m:
-            return (m.group(1))
+            body = m.group(1)                       # "set_avatar talking"
+            parts = body.split(maxsplit=1)          # ["set_avatar", "talking"]
+            if len(parts) != 2 or not parts[1].strip():
+                logger.warning("Malformed ACTION tag: {!r}", body)
+                return False                        # ← битый тег, не кортеж
+            return parts[0], parts[1].strip()       # ← кортеж (tool, arg)
 
         stripped = buf.lstrip()
         if not stripped:
             return None
 
         if stripped[0] != "[":
-            return False  # первый непробельный символ не '[' → тега не будет
+            return False
 
         if len(stripped) < len(_ACTION_PREFIX):
             return None if _ACTION_PREFIX.startswith(stripped) else False
 
         if not stripped.startswith(_ACTION_PREFIX):
-            return False  # '[', но не '[ACTION:'
-
-        if "]" in stripped:
-            logger.warning("Malformed ACTION tag (empty payload): %r", stripped)
             return False
 
-        return None  # уже '[ACTION:', ждём завершения тега
+        if "]" in stripped:
+            logger.warning("Malformed ACTION tag (empty payload): {!r}", stripped)
+            return False
+
+        return None
 
     def _strip_action_tag(self, buf: str) -> str:
         m = _ACTION_RE.match(buf)

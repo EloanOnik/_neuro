@@ -4,8 +4,8 @@ import time
 import websockets
 
 WS_URL = "ws://127.0.0.1:55639?n=LatencyTest"
-STATE_TO = "Talking"
-STATE_FROM = "Neutral"
+STATE_TO = "talking"
+STATE_FROM = "neutral"
 NUM_TRIALS = 10
 
 

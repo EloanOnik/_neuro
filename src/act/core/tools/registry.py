@@ -12,7 +12,7 @@ class ToolSpec:
 
 
 TOOLS: dict[str, ToolSpec] = {
-    "set_avatar":   ToolSpec("set_avatar",   "mood", {"happy", "sad", "angry", "neutral"}, "fast"),
+    "set_avatar":   ToolSpec("set_avatar",   "mood", {"happy", "sad", "angry", "neutral", "talking"}, "fast"),
     "play_sound":   ToolSpec("play_sound",   "name", {"laugh", "wow", "sigh", "applause"}, "governed"),
 }
 

@@ -27,7 +27,6 @@ dependencies = [
     { name = "scipy" },
     { name = "silero-onnx-tts" },
     { name = "sounddevice" },
-    { name = "torch" },
     { name = "websockets" },
 ]
 
@@ -47,7 +46,6 @@ requires-dist = [
     { name = "scipy", specifier = "==1.18.1" },
     { name = "silero-onnx-tts", editable = "packages/silero-tts-onnx" },
     { name = "sounddevice", specifier = "==0.5.6" },
-    { name = "torch", specifier = ">=2.15.0" },
     { name = "websockets", specifier = ">=17.4" },
 ]
 
