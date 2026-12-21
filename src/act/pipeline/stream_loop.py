@@ -14,6 +14,7 @@ from act.core.tts.factory import build_engine
 from act.core.setup_loguru import logger
 from act.adapters.avatar_ws import AvatarClient
 from act.core.tools.executor import Executor
+from act.services.subtitles import SubtitleService
 
 
 class StreamLoop:
@@ -26,6 +27,7 @@ class StreamLoop:
         self.control_task = None
         self.avatar = None
         self.chat_filter = FilterTwitchChat()
+        self.subtitles = None
 
     async def stop(self):
         logger.info("stop: останавливаю сервисы")
@@ -47,6 +49,9 @@ class StreamLoop:
                     logger.info("TTS: остановлен")
                 except Exception:
                     logger.exception("TTS: ошибка при остановке")
+
+            if self.subtitles is not None:
+                await self.subtitles.on_clear()
 
             if self.chat is not None:
                 try:
@@ -98,7 +103,14 @@ class StreamLoop:
             device_index=self.cfg.audio.get("device_index"),
         )
         engine = build_engine(self.cfg)
-        self.tts = TTSPlayer(engine=engine, output=self.output)
+        self.subtitles = SubtitleService()
+        self.tts = TTSPlayer(
+            engine=engine,
+            output=self.output,
+            on_phrase_started=self.subtitles.on_phrase_started,
+            on_phrase_finished=self.subtitles.on_phrase_finished,
+            on_clear=self.subtitles.on_clear,
+            )
         await self.tts.start()
 
         logger.info(f"TTSPlayer запущен (engine={engine.name})")
