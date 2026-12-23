@@ -5,8 +5,7 @@ from collections.abc import Awaitable, Callable
 import os
 import queue
 import threading
-
-os.environ["HF_HUB_DISABLE_SYMLINKS_WARNING"] = "1"
+import re
 
 from loguru import logger
 import numpy as np
@@ -15,7 +14,16 @@ from scipy.signal import resample_poly
 from silero_vad import VADIterator, load_silero_vad
 import sounddevice as sd
 
+
+os.environ["HF_HUB_DISABLE_SYMLINKS_WARNING"] = "1"
+
 PromptCallback = Callable[[str], None | Awaitable[None]]
+
+# Регулярка ловит "эм", "эээ", "ммм", "ну", "а-а" в самом конце фразы (игнорируя точки/запятые от GigaAM)
+_HESITATION_RE = re.compile(
+    r"(?:^|\s)(?:э+м*|м+|а+|ну|типа|короче|значит)[.,!?\s…-]*$",
+    re.IGNORECASE,
+)
 
 
 class STTListener:
@@ -153,13 +161,42 @@ class STTListener:
             else:
                 pre_buffer.append(audio_16k)
 
+    def _is_hesitation(self, text: str) -> bool:
+        """Проверяет, заканчивается ли фраза на слово-связку ('эм', 'ээ', 'мм' и т.д.)."""
+        return bool(_HESITATION_RE.search(text.strip()))
+
     def _stt_worker(self) -> None:
+        pending_parts: list[str] = []
+
         while self._running:
             full_audio = self._phrase_queue.get()
+
+            # Если вы выключили режим диалога кнопкой, сбрасываем незаконченную фразу
+            if self.muted:
+                pending_parts.clear()
+                continue
+
             text = self.stt_model.recognize(
                 full_audio, sample_rate=self.target_rate
             ).strip()
-            if text:
-                logger.info(f"STT -> промпт создателя: {text!r}")
-                self._emit_prompt(text)
+            if not text:
+                continue
 
+            # Убираем само "эм" на конце (или можно оставить, если хотите сохранить живой стиль)
+            clean_part = _HESITATION_RE.sub("", text).strip()
+            if clean_part:
+                pending_parts.append(clean_part)
+
+            if self._is_hesitation(text):
+                logger.debug(
+                    f"STT: пауза на слове-связке ({text!r}), жду продолжения..."
+                )
+                continue
+
+            # Фраза закончена (нет "эм" на конце) — склеиваем всё накопленное и шлём в LLM!
+            final_prompt = " ".join(pending_parts).strip()
+            pending_parts.clear()
+
+            if final_prompt:
+                logger.info(f"STT -> полный промпт: {final_prompt!r}")
+                self._emit_prompt(final_prompt)
