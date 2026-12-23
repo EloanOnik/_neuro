@@ -83,7 +83,6 @@ flowchart LR
 | [VB-Audio Hi-Fi Cable](https://vb-audio.com/Cable/) | да | устройство `HI-FI CABLE INPUT` |
 | Ollama в Google Colab | да | LLM + Cloudflare Tunnel |
 | Микрофон | для STT | индекс устройства сейчас задаётся в `listener.py` (по умолчанию `19`) |
-| `onnx-asr` | для STT | **сейчас не указан в `pyproject.toml`**, установите отдельно |
 | Redis | нет | для пульта `remote.py` и горячих клавиш `test_0.py` |
 | Клиент аватара | нет | WebSocket `ws://127.0.0.1:55402` |
 
