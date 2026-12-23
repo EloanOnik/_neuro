@@ -4,22 +4,23 @@
 >
 > Визуальная схема: **[pipeline.svg](pipeline.svg)** (открывается в браузере и на GitHub).
 >
-> Состояние кода: **18.12.2026**, коммит `8e7a552` + незакоммиченные изменения рабочего дерева (ветка `ACTION`, `Executor`, `AvatarClient`, `StreamController`, Redis-пульт). Список известных багов и недочётов — **[TODO.md](../TODO.md)**.
+> Состояние кода: **24.12.2026**, коммит `0127f41` (STT, Talk mode, горячие клавиши) + обновлённые `README.md`, `TODO.md`, этот документ. Список известных багов и недочётов — **[TODO.md](../TODO.md)**, пользовательская инструкция — **[README.md](../README.md)**.
 
 ---
 
 ## 1. В двух словах
 
-**act** — это озвученный персонаж для стрима. Программа:
+**act** — это озвученный персонаж для стрима и голосовой собеседник для создателя. Программа:
 
 1. слушает Twitch-чат;
 2. отбрасывает мусор;
-3. отправляет сообщение языковой модели (LLM);
+3. отправляет сообщения в языковую модель (LLM);
 4. получает ответ потоком;
 5. режет ответ на предложения и озвучивает их локальным TTS;
 6. отдаёт звук в виртуальный аудиокабель;
-7. умеет выполнять действия из ответа LLM (например, отправить состояние аватару по WebSocket);
-8. принимает команды удалённого пульта через Redis (`skip`, `mute`, `stop`).
+7. умеет выполнять действия из ответа LLM (`set_avatar` → WebSocket аватара);
+8. умеет слушать микрофон создателя: VAD → STT → LLM → голос (режим **Talk mode**);
+9. принимает команды пульта через Redis (`talk`, `skip`, `mute`, `stop`).
 
 Дальше OBS, VRChat, Discord или другая программа берут звук из кабеля как **микрофон** — и зрители слышат голос персонажа.
 
@@ -28,10 +29,12 @@
 ```text
 Twitch-чат → фильтр → Brain → Ollama (Colab) → предложения → Silero TTS → VB-Cable → OBS/VRChat
    вход                                              └─ [ACTION: ...] → реестр → Executor → Avatar WS
-Redis-пульт (skip / mute / stop) ───────────────────→ StreamController → TTSPlayer / Brain
+
+Микрофон → Silero VAD → GigaAM-v3 (STT) → Brain (Talk mode)
+Redis-пульт (talk / skip / mute / stop) ──→ StreamController → STT / TTSPlayer / Brain
 ```
 
-> ⚠️ Ветка `ACTION` сейчас сломана багом парсера (`IndexError` на любом теге) и несинхронизированными инструментами — подробности в [TODO.md](../TODO.md), пункты **B-01**, **B-02**, **B-03**. Ниже описано и то, как код задуман, и текущее фактическое состояние.
+> ⚠️ В текущем коммите есть важные ограничения: `onnx-asr` не указан в `pyproject.toml` (без ручной установки `act` не импортируется), Talk mode пока не очищает очередь Brain из-за несвязанного `controller.brain`, а `play_sound` объявлен, но не реализован. Подробности — в [TODO.md](../TODO.md), пункты **B-27**, **B-29**, **B-02**, **B-28**.
 
 ---
 
@@ -42,14 +45,16 @@ Redis-пульт (skip / mute / stop) ──────────────
 | Вход | Пример | Где задаётся | Обязателен |
 |---|---|---|---|
 | Сообщения из Twitch-чата | `[vasya]: привет, Ая!` | канал зашит в коде: `#onikeloyan` (`TwitchChat.CHAN`) | да |
-| Характер персонажа и инструкции по действиям | «Ты — Ая, стримерша-вайфу…» | `config/system.yaml` | да |
+| Речь создателя с микрофона | «Ая, как дела?» | `core/stt/listener.py` (`mic_index=19` по умолчанию) | нет, только в Talk mode |
+| Характер персонажа и правила действий | «Ты — Ая, стримерша-вайфу…» | `config/system.yaml` | да |
 | Движок и голос TTS | `silero`, голос `xenia` | `config/tts.yaml` | да |
 | Адрес языковой модели | `https://xxx.trycloudflare.com` | `.env` → `OLLAMA_BASE_URL` | да |
 | Модель TTS | ONNX-файлы Silero | `tts_models/silero_onnx/` | да |
 | Модель LLM | `gemma3:12b` | скачивается в Google Colab | да |
+| Модель STT | Silero VAD + GigaAM-v3 (`gigaam-v3-e2e-rnnt`) | загружаются при старте через `silero_vad` и `onnx_asr` | для STT |
 | Виртуальный кабель | VB-Audio Hi-Fi Cable | установлен в Windows | да |
-| Аватар | WebSocket `ws://127.0.0.1:55639?n=LatencyTest` | зашит в `AvatarClient` (`adapters/avatar_ws.py`) | нет, подключается необязательно |
-| Redis-пульт | `redis://localhost:6379`, канал `act:control` | `adapters/redis_control.py` + `remote.py` | нет, но без Redis пульт не работает |
+| Аватар | WebSocket `ws://127.0.0.1:55402?n=LatencyTest` | зашит в `AvatarClient` (`adapters/avatar_ws.py`) | нет |
+| Redis-пульт | `redis://localhost:6379`, канал `act:control` | `adapters/redis_control.py`, `remote.py`, `test_0.py` | нет, но без Redis пульт не работает |
 
 ### 2.2. Что получается на выходе
 
@@ -57,20 +62,24 @@ Redis-пульт (skip / mute / stop) ──────────────
 |---|---|---|
 | Голос персонажа | PCM `float32`, stereo, частота кабеля (обычно 48 кГц) | VB-Cable Input; приложение читает выход кабеля (CABLE Output / Hi-Fi Cable Output) |
 | Текст ответа LLM | токены и предложения | консоль (`print`) + лог (уровень DEBUG) |
+| Распознанная речь создателя | строка текста | лог `STT -> полный промпт: ...`, затем `Brain.enqueue(source="creator")` |
 | Память диалога | 10 последних сообщений | оперативная память, `ChatContext` |
 | Команды аватару | JSON `stateEvents` через `nodes:`-сообщение WebSocket | внешний клиент аватара (если запущен) |
+| События субтитров | строка текущей фразы / `None` | `SubtitleService` (DEBUG-лог + подписчики `subscribe()`) |
 | Логи запуска | текст UTF-8 | `logs/ГГГГ-ММ-ДД/run_ЧЧ-ММ-СС.log` |
 
 ### 2.3. Чего проект **не** делает
 
 - не пишет сообщения обратно в Twitch-чат — только слушает;
-- не рисует аватар и не двигает губы (липсинк — пункт в `TODO.md`); он только отправляет внешнему аватару строковое состояние;
+- не рисует аватар и не двигает губы (липсинк — в `TODO.md`); он только отправляет внешнему аватару строковое состояние;
 - не воспроизводит `play_sound` — инструмент объявлен в промпте и реестре, но в `Executor` не реализован (B-02);
-- не имеет отдельных `pause` / `resume` и горячих клавиш в основном процессе — есть только Redis-пульт с `skip`, `mute` (пауза звука) и `stop` (пауза приёма сообщений);
+- не имеет готового окна/оверлея субтитров — только сервис событий (B-26);
+- не имеет отдельных `pause` / `resume` из ТЗ; есть `talk` (диалог с создателем), `mute` (тишина), `skip` и `stop`;
 - не хранит историю между запусками;
-- не обслуживает несколько каналов одновременно;
+- не обслуживает несколько Twitch-каналов одновременно;
 - не работает без Windows: аудиовыход завязан на WASAPI и VB-Cable, `remote.py` использует `msvcrt`;
-- не имеет тестов самого приложения (см. `TODO.md` B-22).
+- не имеет автотестов приложения (есть только ручные скрипты `test_0.py`, `test_stt.py`, `test_avatar.py`);
+- не имеет автопереподключения Twitch/Redis/аватара.
 
 ---
 
@@ -84,63 +93,59 @@ Redis-пульт (skip / mute / stop) ──────────────
 flowchart LR
     subgraph EXT["Внешний мир"]
         TW["Twitch-чат<br/>#onikeloyan"]
-        RM["Redis-пульт<br/>act:control<br/>skip / mute / stop"]
-        AV["Клиент аватара<br/>ws://127.0.0.1:55639"]
+        MIC["Микрофон создателя"]
+        RM["Redis-пульт<br/>act:control<br/>talk / skip / mute / stop"]
+        AV["Клиент аватара<br/>ws://127.0.0.1:55402"]
     end
 
     subgraph PC["Ваш ПК (Windows)"]
         TC["TwitchChat<br/>IRC-поток + queue.Queue"]
-        FL["FilterTwitchChat<br/>боты / ссылки / мусор"]
+        FL["FilterTwitchChat"]
+        VAD["Silero VAD<br/>+ ресемплинг 16 кГц"]
+        STT["GigaAM-v3<br/>onnx-asr"]
         BR["Brain<br/>очередь ≤ 10<br/>промпт + контекст"]
-        SB["Сборка предложений<br/>токены → фразы"]
+        SB["Сборка предложений"]
         AC["ACTION-ветка<br/>registry → Executor"]
         CT["ChatContext<br/>10 сообщений"]
         TP["TTSPlayer<br/>очередь фраз ≤ 10"]
+        SUB["SubtitleService"]
         SI["Silero TTS<br/>ONNX, русский"]
         AO["AudioOutput<br/>ресемплинг + стерео"]
         VB["VB-Cable Input"]
-        CTRL["StreamController<br/>mute / skip / stop"]
+        CTRL["StreamController<br/>talk / mute / skip / stop"]
         RD["Redis-адаптер"]
         LG["Логи"]
     end
 
     subgraph CLOUD["Google Colab (GPU)"]
-        TU["Cloudflare Tunnel<br/>публичный HTTPS"]
+        TU["Cloudflare Tunnel"]
         PX["FastAPI-прокси<br/>:11435"]
-        OL["Ollama<br/>:11434<br/>gemma3:12b"]
+        OL["Ollama :11434<br/>gemma3:12b"]
     end
 
-    APP["OBS / VRChat / Discord<br/>читают выход кабеля"]
+    APP["OBS / VRChat / Discord"]
 
     TW -->|"IRC / TLS"| TC
-    TC -->|"строка [user]: text"| FL
+    TC -->|"[user]: text"| FL
     FL -->|"ChatMessage"| BR
+    MIC --> VAD --> STT
+    STT -->|"source=creator"| BR
     BR <--> CT
-    BR -->|"prompt"| TU
-    TU --> PX
-    PX --> OL
-    OL -->|"NDJSON: токены"| PX
-    PX --> TU
-    TU -->|"HTTPS"| BR
-    BR --> SB
-    SB -->|"фразы"| TP
-    TP --> SI
-    SI -->|"audio 48k"| AO
-    AO --> VB
-    VB --> APP
-    BR -.->|"[ACTION: tool arg]"| AC
-    AC -.->|"stateEvents"| AV
+    BR -->|"prompt"| TU --> PX --> OL
+    OL -->|"NDJSON"| PX --> TU --> BR
+    BR --> SB --> TP --> SI --> AO --> VB --> APP
+    BR -.->|"[ACTION: tool arg]"| AC -.->|"stateEvents"| AV
+    TP -.->|"события фраз"| SUB
     RM --> RD --> CTRL
     CTRL -.-> TP
+    CTRL -.-> STT
     CTRL -.-> BR
     BR -.-> LG
     TP -.-> LG
     TC -.-> LG
 ```
 
-### 3.1. Одно сообщение — по шагам
-
-Ниже — то, что делает **текущий код**, а не только описание из ТЗ.
+### 3.1. Одно сообщение и одна голосовая команда — по шагам
 
 #### Шаг 1. Twitch-чат
 
@@ -150,25 +155,38 @@ flowchart LR
 Привет, Ая! Как дела?
 ```
 
-На уровне сети Twitch присылает IRC-строку вида:
+Twitch присылает IRC-строку вида:
 
 ```text
 :vasya!vasya@vasya.tmi.twitch.tv PRIVMSG #onikeloyan :Привет, Ая! Как дела?
 ```
 
-`TwitchChat` ловит её регуляркой `MESSAGE_REGEX` и превращает в простую строку:
+`TwitchChat` ловит её регуляркой `MESSAGE_REGEX`, превращает в строку:
 
 ```text
 [vasya]: Привет, Ая! Как дела?
 ```
 
-и кладёт в `queue.Queue`. Это обычная потокобезопасная очередь: сеть работает в отдельном потоке, а остальная программа — в `asyncio`. Канал `#onikeloyan` зашит в `TwitchChat.CHAN`; авторизация анонимная (`justinfan84732`). Автопереподключения нет: при обрыве поток завершается, и сообщения перестают приходить до перезапуска (B-11).
+и кладёт в `queue.Queue`. Сеть работает в отдельном потоке, остальная программа — в `asyncio`. Канал `#onikeloyan` зашит в `TwitchChat.CHAN`; авторизация анонимная (`justinfan84732`). Автопереподключения нет (B-11).
 
 **Файл:** `src/act/adapters/chat/twitch.py`
 
 #### Шаг 2. Запуск и главный цикл
 
-`main.py` создаёт `StreamLoop` из `src/act/pipeline/stream_loop.py`, вызывает `await stream_loop.start()`, а затем `await stream_loop.run()`. В `start()` собираются все сервисы (TTS, контроллер, Redis-пульт, аватар, Brain, Twitch). В `run()` цикл забирает строку из `TwitchChat.message_queue` через `asyncio.to_thread(..., timeout=2)`, передаёт фильтру и вызывает `Brain.enqueue()`.
+`main.py` создаёт `StreamLoop` из `src/act/pipeline/stream_loop.py`, вызывает `await stream_loop.start()`, затем `await stream_loop.run()`.
+
+Порядок запуска в `StreamLoop.start()`:
+
+1. `TTSConfig.load(config/tts.yaml)` и `AudioOutput`;
+2. `build_engine(cfg)` → `SileroEngine`;
+3. `SubtitleService` и `TTSPlayer` + `await tts.start()`;
+4. `STTListener(on_prompt=self._on_creator_prompt)` и `await asyncio.to_thread(stt.start, loop)` — загружаются Silero VAD и GigaAM-v3, запускаются потоки VAD/STT и `sd.InputStream`; микрофон по умолчанию выключен (`muted=True`);
+5. `StreamController(tts, stt=stt)` и фоновая задача `listen_control_commands(controller)` (Redis);
+6. `AvatarClient().start()`, `Executor(avatar)`;
+7. `Brain(tts_player, controller, executor).start()` — прогрев LLM и очередь Brain;
+8. `TwitchChat().start()` и фильтр.
+
+`StreamLoop.run()` в цикле берёт строку из `TwitchChat.message_queue` через `asyncio.to_thread(..., timeout=2)`. Если включён `controller.talk_mode`, сообщения Twitch отбрасываются. Иначе строка проходит фильтр и уходит в `Brain.enqueue(user, text, meta={"source": "twitch"})`.
 
 **Файлы:** `src/act/main.py`, `src/act/pipeline/stream_loop.py`
 
@@ -178,27 +196,19 @@ flowchart LR
 
 - сообщения чат-ботов (`nightbot`, `streamelements`, `moobot`, `fossabot`, `wizebot`);
 - команды, начинающиеся с `!`;
-- ссылки, содержащие `http://`, `https://`, `www.`;
+- ссылки с `http://`, `https://`, `www.`;
 - слишком короткие (< 3 символов) и слишком длинные (> 300);
 - строки без букв и цифр;
-- чистый смех и реакции (`xd`, `хаха`, `lul`, `???`, `)))`);
+- чистый смех/реакции (`xd`, `хаха`, `lul`, `???`, `)))`);
 - запрещённые слова из `banned_words`.
 
-Важно: в `StreamLoop.start()` фильтр создаётся как `FilterTwitchChat(banned_words=[])`, а словарь `src/act/filter/words.txt` никем не читается. То есть банворды сейчас фактически отключены (B-15).
-
-Если сообщение прошло — получается объект:
-
-```python
-ChatMessage(user="vasya", text="Привет, Ая! Как дела?")
-```
-
-Если нет — `None`, сообщение отбрасывается (в DEBUG-лог пишется исходная строка).
+В `StreamLoop.start()` фильтр создаётся как `FilterTwitchChat(banned_words=[])`, а `src/act/filter/words.txt` (30 КБ) никем не читается — банворды сейчас отключены (B-15). Поиск банвордов к тому же идёт по подстроке.
 
 **Файл:** `src/act/filter/filter_twitch_chat.py`
 
 #### Шаг 4. Очередь Brain
 
-`Brain.enqueue()` кладёт в `asyncio.Queue` (максимум 10 сообщений) словарь:
+`Brain.enqueue()` кладёт в `asyncio.Queue` (max 10) словарь:
 
 ```python
 {
@@ -209,28 +219,36 @@ ChatMessage(user="vasya", text="Привет, Ая! Как дела?")
 }
 ```
 
-Если очередь переполнена, **все старые сообщения выбрасываются, а новое всё равно добавляется** (`print` в консоль, не в лог). Если `controller.is_stopped` включён — `enqueue()` молча игнорирует сообщение.
+Особенности:
+
+- если `controller.is_stopped` — сообщение молча игнорируется;
+- если `controller.talk_mode` и источник не `creator` — сообщение игнорируется;
+- если пришёл `source="creator"` (из STT), очередь Brain очищается, чтобы ответить сразу;
+- если очередь переполнена — она очищается целиком и добавляется новое сообщение;
+- в лог пишется `logger.debug("Brain: enqueue ...")`.
 
 **Файл:** `src/act/services/brain.py`
 
 #### Шаг 5. Сборка промпта
 
-Рабочий цикл Brain берёт одно сообщение и собирает запрос к LLM:
+Рабочий цикл Brain собирает запрос:
 
 ```python
 [
     {"role": "system", "content": "Ты — Ая, стримерша-вайфу..."},
-    # до 10 последних сообщений диалога:
+    # последние 10 сообщений контекста:
     {"role": "user", "content": "vasya: ..."},
     {"role": "assistant", "content": "..."},
-    # текущее сообщение:
+    # текущее:
     {"role": "user", "content": "vasya: Привет, Ая! Как дела?"},
+    # для голоса создателя:
+    # {"role": "user", "content": "Создатель: ..."}
 ]
 ```
 
-Контекст — `deque(maxlen=10)`: хранятся последние 10 **отдельных** сообщений (примерно 5 пар «пользователь + ассистент»). Имя пользователя санитизируется (убираются переводы строк, обрезается до 32 символов), текст сообщения вставляется как есть. После полного ответа в контекст добавляется пара сообщений.
+`ChatContext` — `deque(maxlen=10)` отдельных сообщений (примерно 5 пар). Имя пользователя санитизируется (без переводов строк, до 32 символов), текст сообщения вставляется как есть. Для STT пользователь — `Создатель`, `meta={"source": "creator", "priority": True}`.
 
-**Файлы:** `src/act/services/brain.py`, `src/act/core/context.py`
+**Файлы:** `services/brain.py`, `core/context.py`
 
 #### Шаг 6. Запрос к LLM
 
@@ -248,7 +266,7 @@ Content-Type: application/json
 }
 ```
 
-Ответ приходит потоком NDJSON — по одной JSON-строке на очередной кусок ответа:
+Ответ — NDJSON-поток строк:
 
 ```json
 {"message":{"role":"assistant","content":"При"},"done":false}
@@ -258,124 +276,156 @@ Content-Type: application/json
 {"done":true}
 ```
 
-Клиент вытаскивает `message.content` и отдаёт его дальше как токены. При старте `load_stream_model()` делает прогревочный запрос «Привет!», чтобы модель загрузилась в память Colab.
+`LLMClient` вытаскивает `message.content`. При старте `load_stream_model()` делает прогревочный запрос «Привет!».
 
 **Файл:** `src/act/core/llm.py`
 
-#### Шаг 7. Токены → предложения и `ACTION`
+#### Шаг 7. Токены → предложения и ACTION
 
-Brain копит токены в буфер и смотрит на конец строки. Как только буфер заканчивается на `.`, `!` или `?` (и в нём есть что-то кроме пунктуации) — отправляет накопленное в TTS и очищает буфер.
+Brain копит токены в буфер. Когда буфер заканчивается на `.`, `!` или `?` (и в нём есть что-то кроме пунктуации) — отправляет фразу в `TTSPlayer.speak()` и очищает буфер. В конце потока остаток тоже отправляется. Сплиттер простой: не понимает сокращения (`т.е.`), не реагирует на `…`, длинный ответ без знаков препинания озвучивается одной фразой.
 
-```text
-"При" + "вет" + "," + " Ая" + "!"  →  "Привет, Ая!"  →  TTS
-```
+**Ветка действий.** Если ответ начинается с тега `[ACTION: <инструмент> <аргумент>]`, Brain парсит его до основного текста, проверяет через `core/tools/registry.py` и запускает `Executor.execute()` отдельной задачей параллельно с TTS:
 
-В конце потока остаток буфера тоже отправляется, даже если точки не было. Ограничение: это простой сплиттер — он не понимает сокращения (`т.е.`), не реагирует на `…`, а если модель вернула весь ответ без знаков препинания — на озвучку уйдёт одна длинная фраза.
-
-**Ветка действий.** Если ответ начинается с тега `[ACTION: <инструмент> <аргумент>]`, Brain пытается распарсить его до первого текста, проверить через `core/tools/registry.py` и запустить `Executor.execute()` в отдельной задаче параллельно с TTS:
-
-- в реестре сейчас `set_avatar` (аргументы `happy/sad/angry/neutral`, путь `fast`) и `play_sound` (аргументы `laugh/wow/sigh/applause`, путь `governed`);
-- `Executor` для `set_avatar` (а также `set_expression`, `set_state`) вызывает `AvatarClient.set_state()` — тот шлёт в WebSocket JSON:
+- regex `_ACTION_RE` ловит содержимое внутри `[ACTION: ...]`;
+- `_try_extract_action()` делит содержимое через `split(maxsplit=1)` на `tool` и `arg`; битый тег логируется и отклоняется;
+- в реестре сейчас `set_avatar` (аргументы `happy/sad/angry/neutral/talking`, путь `fast`) и `play_sound` (аргументы `laugh/wow/sigh/applause`, путь `governed`);
+- `Executor` для `set_avatar` (а также `set_expression`, `set_state`) вызывает `AvatarClient.set_state()`;
+- `AvatarClient` отправляет в WebSocket:
 
 ```python
 {"event": "payload", "type": "stateEvents", "id": "mini",
  "payload": {"event": "set", "state": arg}}
 ```
 
-- `play_sound` в `Executor` не реализован;
-- в `config/system.yaml` в списке триггеров остались упоминания сцен («включи сцену», «переключись на игру»), хотя инструмента сцены уже нет;
-- **текущий баг B-01:** `_ACTION_RE` содержит одну группу захвата, а `_try_extract_action()` обращается к `m.group(2)` — на любом теге выбрасывается `IndexError`. Поэтому сейчас actions не работают вообще, а исключение печатается в stdout, а не в лог-файл. Подробности и инструкция по исправлению — в `TODO.md` B-01–B-03.
+в виде строки `"nodes:" + json.dumps(msg, ensure_ascii=False)`.
 
-Полный ответ (включая тег `ACTION`) сохраняется в `ChatContext`, чтобы модель видела свои прошлые вызовы.
+- `play_sound` в `Executor` **не реализован** — запрос отклоняется как неизвестный tool (B-02);
+- задачи действий создаются без сохранения ссылки, при остановке не отменяются/не ожидаются (B-10);
+- полный ответ (включая тег `ACTION`) сохраняется в `ChatContext`.
 
-**Файл:** `src/act/services/brain.py`, `src/act/core/tools/registry.py`, `src/act/core/tools/executor.py`, `src/act/adapters/avatar_ws.py`
+**Файлы:** `services/brain.py`, `core/tools/registry.py`, `core/tools/executor.py`, `adapters/avatar_ws.py`
 
-#### Шаг 8. Очередь TTS и синтез
+#### Шаг 8. STT и Talk mode
 
-`TTSPlayer.speak()` кладёт фразу в `asyncio.Queue` (максимум 10). Отдельная задача берёт фразы по одной и вызывает движок. Между фразами — пауза 0.3 с, если в очереди ещё есть текст.
+STT работает в отдельных потоках, запускается при старте приложения, но микрофон выключен до команды `talk`:
+
+1. `load_silero_vad(onnx=True)` и `onnx_asr.load_model("gigaam-v3-e2e-rnnt")` загружаются в `STTListener.start()` (вызывается через `asyncio.to_thread`).
+2. `sd.InputStream` с `mic_index=19` (встроенный микрофон WASAPI, 48 кГц, 2 канала), блок `1536` сэмплов (~32 мс), `dtype=float32`.
+3. `_audio_callback` кладёт копии чанков в `_raw_queue`, только если `self._running and not self.muted`.
+4. `_vad_worker`:
+   - усредняет стерео в mono и ресемплит 48 кГц → 16 кГц (`resample_poly`);
+   - хранит `pre_buffer` на 15 чанков (~480 мс) до начала речи;
+   - `VADIterator(threshold=0.55, min_silence_duration_ms=700)`;
+   - при `start` копит `audio_buffer` с pre-buffer, при `end` отправляет фразу в `_phrase_queue`, если длина > 0.4 с; сбрасывает состояние VAD.
+5. `_stt_worker`:
+   - берёт фразу, вызывает `stt_model.recognize(audio, sample_rate=16000)`;
+   - убирает слова-паразиты в конце через `_HESITATION_RE` (`э/ээ/эм/мм/а/ну/типа/короче/значит`);
+   - если фраза закончилась на такое слово — складывает очищенный кусок в `pending_parts` и ждёт продолжения;
+   - иначе склеивает `pending_parts` + текущий текст и вызывает `_emit_prompt(final_prompt)`.
+6. `_emit_prompt` через `loop.call_soon_threadsafe` вызывает `StreamLoop._on_creator_prompt`, который делает `brain.enqueue(user="Создатель", text=..., meta={"source": "creator", "priority": True})`.
+
+**Talk mode** (`StreamController.toggle_talk()`):
+
+- `talk_mode` переключается по команде `talk` (пульт `L`, горячая клавиша `Home`/AI-кнопка, Redis);
+- включается/выключается `stt.set_active(talk_mode)` (`stt.muted = not active`);
+- при включении: лог «слушаю только вас, чат Twitch на паузе», попытка очистить очередь Brain, отмена `current_task`, `tts_player._clear_queue()`;
+- при выключении: микрофон в муте, текущий ответ не прерывается, возвращается чат;
+- `StreamLoop.run()` игнорирует новые строки Twitch, пока `talk_mode=True`.
+
+⚠️ Текущие баги STT/Talk mode: `controller.brain` не присваивается в `StreamLoop.start()`, поэтому очередь Brain не очищается и уже накопленные сообщения Twitch продолжают обрабатываться; потоки STT блокируются на `queue.get()` при `stop()`; нет подавления эха TTS; см. B-28, B-29.
+
+**Файлы:** `core/stt/listener.py`, `core/controller.py`, `pipeline/stream_loop.py`, `services/brain.py`
+
+#### Шаг 9. Очередь TTS, синтез и субтитры
+
+`TTSPlayer.speak()` кладёт фразу в `asyncio.Queue` (max 10). Задача `_process_queue()` берёт фразы по одной и вызывает `engine.synthesize(text)`. Между фразами — пауза 0.3 с, если очередь не пуста.
 
 Silero перед синтезом чистит текст (`_prepare_ru_text`):
 
-- цифры превращает в слова: `20` → `двадцать`;
-- убирает всё, кроме кириллицы и знаков препинания: латиница, эмодзи, кавычки, `%`, `…` и прочее вырезаются;
+- цифры → слова (`num2words`);
+- удаляет всё, кроме кириллицы и знаков препинания (латиница, эмодзи, кавычки, `%`, `…` вырезаются);
 - схлопывает повторяющиеся знаки и пробелы.
 
-Поэтому английские слова не озвучиваются, а фраза, состоящая только из латиницы, будет пропущена. Модель загружается из `tts_models/silero_onnx` — путь в `config/tts.yaml` относительный и сейчас резолвится от текущего каталога запуска, а не от корня проекта (B-08).
+Модель загружается из `tts_models/silero_onnx` — путь в `config/tts.yaml` относительный и резолвится от текущего каталога запуска (B-08). Результат синтеза: `(np.ndarray, 48000)` float32 mono.
 
-Результат синтеза — один массив:
+События субтитров:
 
-```python
-(np.ndarray, 48000)  # float32, mono, 48 кГц
-```
+- `TTSPlayer` принимает callbacks `on_phrase_started(text)`, `on_phrase_finished(text)`, `on_clear()`;
+- `_emit` вызывает callback без блокировки цикла, а awaitable-результаты оборачивает в задачу и складывает в `_bg_tasks`;
+- `on_phrase_started` вызывается **до** `output.play()` (перед фактическим стартом звука; для Silero синтез начинается лениво внутри `play`);
+- `on_phrase_finished` вызывается в `finally`, только если фраза была начата (`started=True`);
+- `skip()` дополнительно отправляет `on_clear()`;
+- `SubtitleService` хранит `self.text`, логирует `[SUBTITLE SHOW]`, `[SUBTITLE HIDE]`, `[SUBTITLE CLEAR]` в DEBUG и уведомляет подписчиков из `subscribe()`. Готового UI/оверлея пока нет.
 
-**Файлы:** `src/act/services/tts_player.py`, `src/act/core/tts/silero_engine.py`
+Особенности: `TTSPlayer._emit` не забирает исключения фоновых задач и не отменяет их в `stop()`; `on_phrase_finished` приходит после `sentence_pause`; при `stop()` нет явного `on_clear` (B-25).
 
-#### Шаг 9. Аудиовыход
+**Файлы:** `services/tts_player.py`, `services/subtitles.py`, `core/tts/silero_engine.py`
+
+#### Шаг 10. Аудиовыход
 
 `AudioOutput.play()`:
 
 1. берёт чанки `(audio, sample_rate)`;
-2. если частота не совпадает с частотой кабеля — ресемплит через `scipy.signal.resample_poly`;
-3. mono дублирует в stereo;
+2. при отличии частоты ресемплит через `scipy.signal.resample_poly`;
+3. mono дублирует в stereo (`column_stack`);
 4. пишет чанки в отдельный поток `_AudioWriter`;
 5. поток отдаёт их в `sounddevice.OutputStream` на устройство **`HI-FI CABLE INPUT`** (WASAPI).
 
-При `mute`/`set_volume(0)` `_AudioWriter` дополнительно обнуляет сэмплы (программный mute) и пытается выставить громкость устройства через `pycaw` (`IAudioEndpointVolume`). `abort()` синхронно сбрасывает буфер PortAudio/WASAPI. На каждую фразу создаётся новый `OutputStream`/поток.
+При `mute`/`set_volume(0)` `_AudioWriter` обнуляет сэмплы (программный mute) и пытается выставить громкость устройства через `pycaw` (`IAudioEndpointVolume`). `abort()` сбрасывает буфер PortAudio/WASAPI. На каждую фразу создаётся новый `OutputStream`/поток.
 
-**Файл:** `src/act/core/audio/output.py`
+**Файл:** `src/act/core/audio/output.py` (известные проблемы: B-06, B-07, B-12)
 
-#### Шаг 10. Виртуальный микрофон
-
-Дальше звук живёт уже вне программы:
+#### Шаг 11. Виртуальный микрофон
 
 ```text
 act → VB-Cable Input → Windows → приложение читает VB-Cable Output → «микрофон» персонажа
 ```
 
-В OBS / VRChat / Discord нужно выбрать **выход кабеля** (CABLE Output / Hi-Fi Cable Output) как устройство ввода. Сама `act` не знает, кто именно слушает кабель.
+В OBS / VRChat / Discord нужно выбрать **выход кабеля** (`CABLE Output` / `Hi-Fi Cable Output`) как устройство ввода. Сама `act` не знает, кто слушает кабель.
 
-#### Шаг 11. Память и пауза
+#### Шаг 12. Память и пауза
 
-После того как все фразы озвучены, Brain:
+После озвучивания ответа Brain:
 
 1. добавляет в контекст сообщение пользователя и полный ответ ассистента;
-2. ждёт, пока очередь TTS опустеет (`queue.join()`);
+2. ждёт `tts_player.wait_until_done()` (`q.join()`);
 3. спит 2 секунды;
-4. только потом берёт следующее сообщение из очереди.
+4. берёт следующее сообщение из очереди.
 
-Отсюда следствия:
+Ответы строго по одному; при активном чате очередь Brain переполняется и старые сообщения теряются (по задумке — отвечаем на самое свежее).
 
-- ответы **строго по одному**, параллельных ответов нет;
-- при активном чате программа не успевает, очередь Brain переполняется и старые сообщения теряются;
-- `skip` через пульт отменяет текущую задачу Brain (вместе с LLM-стримом) и очищает очередь TTS — это отличается от ТЗ (B-09).
+#### Шаг 13. Удалённый пульт и горячие клавиши
 
-#### Шаг 12. Удалённый пульт (Redis)
-
-В `StreamLoop.start()` создаётся `StreamController` и фоновая задача `listen_control_commands()` из `adapters/redis_control.py`. Она подписывается на Redis-канал `act:control` (по умолчанию `redis://localhost:6379`) и обрабатывает команды:
+`StreamLoop.start()` запускает `listen_control_commands(controller)` из `adapters/redis_control.py`. Он подписан на Redis-канал `act:control` (`redis://localhost:6379`) и обрабатывает:
 
 | Команда | Что делает |
 |---|---|
-| `skip` | отменяет `controller.current_task` (задачу обработки текущего сообщения) и вызывает `tts_player.skip()` — очищает очередь TTS и обрывает звук через `output.abort()` |
-| `mute` | переключает `is_muted`; вызывает `output.set_volume(0.0)` / `output.set_volume(1.0)` |
-| `stop` | переключает `is_stopped`; при остановке вызывает `skip()`. Пока `is_stopped=True`, `Brain.enqueue()` игнорирует новые сообщения, а уже лежащие в очереди отбрасываются воркером |
+| `talk` | `controller.toggle_talk()` — включает/выключает STT и Talk mode |
+| `skip` | отменяет `controller.current_task` (включая LLM-стрим) и вызывает `tts_player.skip()` (очистка очереди TTS + `output.abort()` + `on_clear`) |
+| `mute` | переключает `is_muted`; `output.set_volume(0.0 / 1.0)` |
+| `stop` | переключает `is_stopped`; при остановке вызывает `skip()`; пока `is_stopped=True`, `Brain.enqueue()` игнорирует новые сообщения |
 
-Пульт запускается отдельно: `uv run remote` (`src/act/remote.py`) — читает клавиши `S`/`M`/`Q` и публикует команды в Redis. Сейчас при недоступном Redis фоновая задача падает без переподключения, а `remote.py` ломает русскую раскладку (B-04).
+Запуск пульта:
 
-#### Шаг 13. Логи
+- `uv run remote` — консольный `msvcrt`-пульт: `L` talk, `S` skip, `M` mute, `Q` stop/resume;
+- `uv run test_0.py` — глобальные горячие клавиши через `pynput`: AI-кнопка ноутбука (`vk 255`) / `Home` / мышь «назад» (X1) → talk, `End` / мышь «вперёд» (X2) → skip, `PageUp` → mute, `PageDown` → stop.
 
-В консоль (stderr) печатаются сообщения уровня INFO и выше, в файл пишется всё (DEBUG). Токены LLM и часть служебных сообщений печатаются через `print` и в файл не попадают (B-07).
+Ограничения: при недоступном Redis подписка падает без переподключения, ошибка видна только при остановке; `remote.py` декодирует `msvcrt.getch()` как UTF-8, поэтому русская раскладка ломается (B-04).
+
+#### Шаг 14. Логи
+
+В консоль (stderr) идут сообщения уровня INFO+, в файл — всё (DEBUG). Логи: `logs/ГГГГ-ММ-ДД/run_ЧЧ-ММ-СС.log`.
 
 ```text
-2026-12-15 20:26:06 | INFO | act.core.setup_loguru - Логирование настроено...
-2026-12-15 20:26:07 | INFO | act.core.tts.factory - TTS: выбран движок 'silero'
-2026-12-15 20:26:08 | INFO | act.core.tts.silero_engine - SileroEngine: загружен (silero_onnx, sr=48000)
-2026-12-15 20:26:08 | INFO | act.services.tts_player - TTSPlayer: запущен (engine=silero)
-2026-12-15 20:26:34 | SUCCESS | act.core.llm - LLMClient.load_straem_model: модель gemma3:12b загружена
-2026-12-15 20:26:34 | INFO | act.services.brain - Brain.start: Успешно
-2026-12-15 20:26:34 | INFO | act.pipeline.stream_loop - TwitchChat подключён, слушаю
+TTS: выбран движок 'silero'
+SileroEngine: загружен (silero_onnx, sr=48000)
+TTSPlayer: запущен (engine=silero)
+STTListener: готов (...)
+Brain.start: Успешно
+TwitchChat подключён, слушаю
 ```
 
-**Куда:** `logs/ГГГГ-ММ-ДД/run_ЧЧ-ММ-СС.log`.
+Часть сообщений (`Brain._process_queue`, токены LLM, ошибки Twitch, часть аудио) всё ещё печатается через `print`/traceback в stdout и в лог-файл не попадает (B-07).
 
 ---
 
@@ -383,24 +433,27 @@ act → VB-Cable Input → Windows → приложение читает VB-Cabl
 
 | Этап | Файл | Вход | Выход | Что важно знать |
 |---|---|---|---|---|
-| Точка входа | `main.py` | — | запуск/остановка `StreamLoop` | `load_dotenv()` и `asyncio.run` |
-| Оркестратор | `pipeline/stream_loop.py` | конфиг, сервисы | собранный пайплайн и главный цикл | **актуальная** точка сборки, не легаси |
-| Чтение Twitch | `adapters/chat/twitch.py` | IRC-сокет | строки `[user]: text` в `queue.Queue` | отдельный поток; канал `#onikeloyan`; без reconnect |
-| Фильтрация | `filter/filter_twitch_chat.py` | сырая строка | `ChatMessage` или `None` | банит ботов, команды, ссылки, шум; `words.txt` не подключён |
-| Очередь и оркестрация | `services/brain.py` | `ChatMessage` | промпт, фразы в TTS, action-команды | max 10; при переполнении старые удаляются; actions сломаны B-01 |
-| Контекст | `core/context.py` | сообщения | список для промпта | последние 10 сообщений, только в памяти |
-| LLM-клиент | `core/llm.py` | список сообщений | поток токенов | HTTP + NDJSON, `keep_alive=30m`; без ретраев |
-| Реестр инструментов | `core/tools/registry.py` | `tool`, `arg` | `(ok, reason)` | `set_avatar`, `play_sound`; списки допустимых значений |
-| Исполнитель действий | `core/tools/executor.py` | `tool`, `arg` | вызов адаптера | `set_avatar` → Avatar WS; `play_sound` не реализован |
-| Аватар | `adapters/avatar_ws.py` | состояние | WebSocket-сообщение `stateEvents` | подключение необязательно; URL зашит; без reconnect |
-| Управление | `core/controller.py` | команды пульта | mute/skip/stop | описано в шаге 12; семантика отличается от ТЗ |
+| Точка входа | `main.py` | — | запуск/остановка `StreamLoop` | `load_dotenv()` (от cwd) и `asyncio.run` |
+| Оркестратор | `pipeline/stream_loop.py` | конфиг, сервисы | собранный пайплайн и главный цикл | запускает TTS, STT, Redis, аватар, Brain, Twitch |
+| Чтение Twitch | `adapters/chat/twitch.py` | IRC-сокет | строки `[user]: text` в `queue.Queue` | поток; канал `#onikeloyan`; без reconnect |
+| Фильтрация | `filter/filter_twitch_chat.py` | сырая строка | `ChatMessage` или `None` | `words.txt` не подключён |
+| STT | `core/stt/listener.py` | микрофон | текст в `Brain.enqueue(source="creator")` | Silero VAD + GigaAM-v3; `onnx_asr` не в зависимостях; `mic_index=19` |
+| Управление | `core/controller.py` | команды Redis/пульта | talk / mute / skip / stop | `controller.brain` не связывается; нет lock |
 | Redis-адаптер | `adapters/redis_control.py` | pub/sub `act:control` | вызовы `StreamController` | падает при недоступном Redis, без reconnect |
 | Пульт | `remote.py` | клавиши консоли | публикация в Redis | `msvcrt`, русская раскладка сломана |
-| Очередь озвучки | `services/tts_player.py` | фразы | вызовы движка и аудиовыхода | max 10; одна фраза за раз; пауза 0.3 с |
-| TTS | `core/tts/silero_engine.py` | русский текст | `(float32 audio, 48000)` | локальный ONNX, голос `xenia`; путь от cwd |
-| Аудиовыход | `core/audio/output.py` | аудио-чанки | PCM в VB-Cable | ресемплинг, stereo, отдельный поток, pycaw-громкость |
-| Конфиг TTS | `core/tts/config.py` | `config/tts.yaml` | объект `TTSConfig` | выбирает движок и параметры; fallback не подключён |
-| Логирование | `core/setup_loguru.py` | `logs/` | консоль + файл запуска | часть сообщений идёт мимо логов через `print` |
+| Горячие клавиши | `test_0.py` | `pynput` | публикация в Redis | требует Redis и `pynput`; AI-кнопка `vk 255` |
+| Очередь и оркестрация | `services/brain.py` | `ChatMessage`/STT-промпт | промпт, фразы в TTS, action-команды | max 10; creator очищает очередь; `talk_mode` проверяется не везде |
+| Контекст | `core/context.py` | сообщения | список для промпта | 10 сообщений, только RAM |
+| LLM-клиент | `core/llm.py` | список сообщений | поток токенов | HTTP + NDJSON, `keep_alive=30m`; без ретраев |
+| Реестр инструментов | `core/tools/registry.py` | `tool`, `arg` | `(ok, reason)` | `set_avatar`, `play_sound` |
+| Исполнитель действий | `core/tools/executor.py` | `tool`, `arg` | вызов адаптера | `set_avatar` → Avatar WS; `play_sound` не реализован |
+| Аватар | `adapters/avatar_ws.py` | состояние | WebSocket `stateEvents` | URL `55402`; нет reconnect; `last_state_ok` не проверяется Executor |
+| Очередь озвучки | `services/tts_player.py` | фразы | вызовы движка + события субтитров | max 10; пауза 0.3 с; `_bg_tasks` не завершаются в `stop()` |
+| Субтитры | `services/subtitles.py` | события TTS-плеера | `text`/`None` подписчикам + DEBUG-лог | UI/рендерера пока нет |
+| TTS | `core/tts/silero_engine.py` | русский текст | `(float32 audio, 48000)` | локальный ONNX, `xenia`; путь от cwd |
+| Аудиовыход | `core/audio/output.py` | аудио-чанки | PCM в VB-Cable | ресемплинг, stereo, pycaw-громкость, отдельный поток |
+| Конфиг TTS | `core/tts/config.py` | `config/tts.yaml` | `TTSConfig` | fallback не подключён |
+| Логирование | `core/setup_loguru.py` | `logs/` | консоль + файл запуска | часть ошибок идёт мимо логов |
 | Проверка LLM | `check_llm.py` | `.env`/env | один ответ LLM в консоль | не вызывает `load_dotenv()` (B-05) |
 
 ### 4.1. Контракты данных
@@ -409,44 +462,47 @@ act → VB-Cable Input → Windows → приложение читает VB-Cabl
 |---|---|---|---|
 | IRC-строка | Twitch | `TwitchChat` | `str` |
 | `[user]: text` | `TwitchChat` | `StreamLoop.run` | `str` |
-| `ChatMessage` | фильтр | `StreamLoop` / Brain | dataclass с полями `user`, `text` |
-| payload | `StreamLoop.run` | Brain | `dict` с `user`, `text`, `meta`, `ts` |
-| prompt | Brain | `LLMClient` | `list[dict]` с ролями `system`/`user`/`assistant` |
+| `ChatMessage` | фильтр | `StreamLoop` / Brain | dataclass `user`, `text` |
+| payload чата | `StreamLoop.run` | Brain | `dict` с `user`, `text`, `meta={"source":"twitch"}`, `ts` |
+| STT-промпт | `STTListener` | `StreamLoop._on_creator_prompt` → Brain | `str`, `meta={"source":"creator","priority":True}` |
+| prompt | Brain | `LLMClient` | `list[dict]` roles `system`/`user`/`assistant` |
 | token | `LLMClient` | Brain | `str` |
 | action tag | LLM | Brain → registry → Executor | `[ACTION: <tool> <arg>]` в начале ответа |
 | avatar message | `AvatarClient` | внешний аватар | `"nodes:" + json({"event":"payload","type":"stateEvents","id":"mini","payload":{"event":"set","state":...}})` |
-| Redis command | `remote.py` | `redis_control.py` → `StreamController` | `"skip"` / `"mute"` / `"stop"` |
+| Redis command | `remote.py` / `test_0.py` | `StreamController` | `talk` / `skip` / `mute` / `stop` |
 | phrase | Brain | `TTSPlayer` | `str` |
+| subtitle event | `TTSPlayer` | `SubtitleService` | `str` / `None` |
 | audio chunk | TTS-движок | `AudioOutput` | `(np.ndarray, int)` |
 | PCM | `AudioOutput` | VB-Cable | `np.ndarray float32` |
 
 ---
 
-## 5. Очереди и время
+## 5. Очереди и потоки
 
 ```text
 Twitch (поток)
-  └─ queue.Queue                 без лимита
+  └─ queue.Queue                     без лимита
         └─ StreamLoop.run: фильтр
-              └─ Brain.queue     max 10   ← переполнение: старые выбрасываются
-                    └─ LLM       1 запрос за раз
+              └─ Brain.queue         max 10   ← переполнение/creator: старые удаляются
+                    └─ LLM           1 запрос за раз
                           ├─ предложения → TTS.queue   max 10
                           │                     └─ Silero     1 фраза за раз
-                          │                           └─ AudioWriter.queue
-                          │                                 └─ VB-Cable
+                          │                           └─ AudioWriter.queue → VB-Cable
                           └─ ACTION → отдельная задача → Executor → Avatar WS
 
-Redis (pub/sub) → StreamController → TTSPlayer / Brain
+Микрофон (thread) → _raw_queue → VAD-поток → _phrase_queue → STT-поток → Brain (creator)
+
+Redis (pub/sub) → StreamController → STT / TTSPlayer / Brain
 ```
 
-Что это значит на практике:
+Что важно на практике:
 
-- **Один ответ за раз.** Пока предыдущий ответ не озвучен полностью + 2 секунды паузы, следующее сообщение не обрабатывается.
-- **Чат быстрее голоса.** Очередь Brain на 10 сообщений переполняется, старые сообщения удаляются. Это задумано как «отвечаем на самое свежее», но спамер может постоянно вытеснять чужие сообщения.
-- **LLM быстрее TTS.** Когда очередь TTS заполнена, `speak()` блокируется и притормаживает чтение потока от LLM — это backpressure, защита от бесконечного накопления фраз.
-- **Память диалога маленькая.** В промпт попадают только последние 10 сообщений (примерно 5 пар «вопрос-ответ»).
-- **`skip` чистит очередь TTS целиком** (а не только текущую фразу) и отменяет текущую задачу Brain/LLM (B-09).
-- **Остановка (`Ctrl+C`)** отменяет `control_task`, останавливает Brain (с выгрузкой модели), TTS, Twitch-поток и AvatarClient.
+- **Один ответ за раз**: Brain ждёт озвучку + 2 с паузы.
+- **STT-потоки блокируются на `queue.get()`** и не будятся при `stop()` — daemon-потоки остаются висеть (B-28).
+- **Talk mode**: новые сообщения Twitch игнорируются в `StreamLoop.run` и `Brain.enqueue`, но старые элементы очереди Brain сейчас не очищаются из-за `controller.brain = None` и обрабатываются (B-29).
+- **Переполнение Brain**: все старые сообщения выбрасываются; сообщение создателя дополнительно очищает очередь перед постановкой.
+- **`skip`** чистит очередь TTS и отменяет текущую задачу Brain/LLM (B-09).
+- **Остановка (`Ctrl+C`)**: отменяет `control_task`, останавливает Brain (с выгрузкой модели), TTS, Twitch, STT (потоки не join), Avatar и очищает субтитры.
 
 ---
 
@@ -455,81 +511,83 @@ Redis (pub/sub) → StreamController → TTSPlayer / Brain
 ### 6.1. Twitch
 
 - Подключение: `irc.chat.twitch.tv:6697`, TLS.
-- Авторизация: анонимная, ник `justinfan84732` — можно читать публичный чат без токена.
+- Авторизация анонимная, ник `justinfan84732`.
 - Канал: `#onikeloyan` (зашит в `TwitchChat.CHAN`).
-- Программа отвечает на `PING`, иначе Twitch отключит.
-- **Автопереподключения нет.** Если поток упал, сообщения перестанут приходить до перезапуска (B-11).
-- Ошибки соединения печатаются в stdout с traceback, а не в лог-файл.
+- Программа отвечает на `PING`.
+- Автопереподключения нет: при обрыве сообщения не приходят до перезапуска (B-11).
+- Ошибки соединения печатаются в stdout.
 
 ### 6.2. Google Colab + Ollama + Cloudflare
 
-Модель не работает на вашем ПК. Она запускается в Colab на GPU:
+Модель работает в Colab на GPU:
 
 1. установить Ollama;
 2. запустить `ollama serve` на `0.0.0.0:11434`;
 3. скачать модель `gemma3:12b` (зашита в ноутбуке);
-4. запустить FastAPI-прокси на `:11435` (он нужен для логов запросов);
-5. поднять Cloudflare Tunnel на этот прокси;
-6. получить публичный URL вида `https://xxxx.trycloudflare.com`;
-7. записать его в `.env`:
+4. запустить FastAPI-прокси на `:11435`;
+5. поднять Cloudflare Tunnel на прокси;
+6. записать URL в `.env`:
 
 ```env
 OLLAMA_BASE_URL=https://xxxx.trycloudflare.com
 ```
 
-Схема:
-
 ```text
 act (ПК) --HTTPS--> Cloudflare Tunnel --> FastAPI :11435 --> Ollama :11434 --> gemma3:12b
 ```
 
-Что важно:
+Нюансы:
 
-- URL **меняется при каждом новом запуске Colab**. Если бот замолчал после перезапуска Colab — почти всегда дело в устаревшем `.env`.
-- Модель скачивается заново в каждой новой сессии Colab (если диск не сохранён).
-- `keep_alive=30m` держит модель в памяти 30 минут после последнего запроса.
-- При старте `act` делает прогрев модели коротким запросом «Привет!» (до 180 с таймаута).
-- Прокси не имеет аутентификации; не публикуйте туннель надолго без ограничений (B-19, B-24).
-- Модель в ноутбуке (`ollama pull gemma3:12b`) и в коде (`Brain(model="gemma3:12b")`) задана отдельно — при смене правьте оба места (B-21).
+- URL меняется после каждого перезапуска Colab; если бот замолчал — проверьте `.env`.
+- Модель скачивается заново в новой сессии без сохранённого диска.
+- `keep_alive=30m`.
+- Прогрев LLM при старте — до 180 с таймаута.
+- Прокси без аутентификации; не публикуйте туннель надолго (B-19, B-24).
+- Модель в ноутбуке (`ollama pull gemma3:12b`) и в `Brain(model="gemma3:12b")` задана отдельно (B-21).
 
 **Файл серверной части:** `google_colab.ipynb`
 
 ### 6.3. VB-Cable
 
-`AudioOutput` ищет устройство воспроизведения, в имени которого есть **`HI-FI CABLE INPUT`**, с host API **Windows WASAPI** и минимум `target_ch` каналов вывода.
-
-Это именно VB-Audio **Hi-Fi Cable**, а не обычный VB-Cable (у обычного устройство называется `CABLE Input`). Если устройство не найдено — `TTSPlayer.start()` падает с ошибкой `VB-Cable не найден`.
+`AudioOutput.find_vbcable_devices()` ищет устройство воспроизведения с именем **`HI-FI CABLE INPUT`**, host API **Windows WASAPI** и минимум `target_ch` каналов. Если не найдено — `TTSPlayer.start()` падает с `VB-Cable не найден`.
 
 После записи в `HI-FI CABLE INPUT` приложение-потребитель выбирает **выход кабеля** (`CABLE Output` / `Hi-Fi Cable Output`) как микрофон.
 
-Два нюанса:
+Нюансы:
 
-- `device_index` из `config/tts.yaml` фактически игнорируется: `find_vbcable_devices()` каждый раз ищет кабель заново.
-- `target_sr` из конфига тоже перезаписывается частотой устройства; ресемплинг идёт под неё.
-- Громкость кабеля меняется через `AudioOutput.set_volume()` (pycaw): привязка к устройству сравнивает `FriendlyName` с именем sounddevice, что может не сработать; тогда работает только программный mute.
+- `device_index` из `config/tts.yaml` фактически игнорируется: устройство ищется заново.
+- `target_sr` перезаписывается частотой устройства.
+- Громкость через `pycaw` привязывается по точному имени `FriendlyName`; при неудаче работает только программный mute.
 
-### 6.4. Аватар (WebSocket)
+### 6.4. Микрофон и STT
 
-`AvatarClient` из `adapters/avatar_ws.py` подключается к `ws://127.0.0.1:55639?n=LatencyTest` (адрес зашит в коде) и пропускает приветственное сообщение (ждёт его до 2 с). При недоступном аватаре подключение не считается критичным: `ws=None`, программа работает дальше, но действия `set_avatar` молча ничего не делают.
+- `STTListener` подключается к `sd.InputStream` с `mic_index=19` (встроенный микрофон WASAPI, 48 кГц, 2 канала). Индекс меняется в `core/stt/listener.py`.
+- VAD: `silero-vad`, `VADIterator(threshold=0.55, min_silence_duration_ms=700)`; аудио ресемплится в 16 кГц; pre-buffer 15 чанков (~480 мс); минимальная длина фразы 0.4 с.
+- Распознавание: `onnx_asr.load_model("gigaam-v3-e2e-rnnt")`, русский язык; слова-паразиты в конце фразы («эм», «мм», «ну», «типа», «короче», «значит») склеиваются со следующей частью.
+- Микрофон выключен по умолчанию и включается командой `talk`.
+- **`onnx-asr` сейчас не указан в `pyproject.toml`** — установите отдельно (`uv add onnx-asr`), иначе импорт `StreamLoop`/`STTListener` упадёт.
+- Нет подавления эха: если TTS слышно в микрофон, STT может распознать саму стримершу (B-28).
+- Модели загружаются при старте приложения, даже если Talk mode не используется.
 
-Формат отправки:
+### 6.5. Аватар (WebSocket)
+
+`AvatarClient` подключается к `ws://127.0.0.1:55402?n=LatencyTest`, ждёт приветствие до 2 с, пропускает его. Если подключиться не удалось — работает дальше (`_ws=None`, `connected=False`), но `set_avatar` реально ничего не отправит.
+
+Формат:
 
 ```text
 nodes:{"event":"payload","type":"stateEvents","id":"mini","payload":{"event":"set","state":"<state>"}}
 ```
 
-Состояния из реестра: `happy`, `sad`, `angry`, `neutral` (в нижнем регистре). В `test_avatar.py` используются `Talking` и `Neutral` (с заглавной) — перед реальным использованием нужно сверить протокол аватара (B-03). Автопереподключения нет; при обрыве `ws` остаётся «мёртвым».
+Состояния из реестра: `happy`, `sad`, `angry`, `neutral`, `talking`. Флаги `connected` и `last_state_ok` доступны, но `Executor` их не проверяет и всё равно пишет `ACTION execute`. Автопереподключения нет; при ошибке отправки `_ws` сбрасывается, но `start()` автоматически не вызывается. `test_avatar.py` всё ещё использует порт `55639` (B-03).
 
-### 6.5. Redis-пульт
+### 6.6. Redis-пульт и горячие клавиши
 
-Пульт нужен для управления эфиром с другого окна/машины через Redis pub/sub:
-
-- адрес: `redis://localhost:6379` (зашит в `adapters/redis_control.py` и `remote.py`);
-- канал: `act:control`;
-- команды: `skip`, `mute`, `stop`;
-- запуск пульта: `uv run remote`.
-
-Требуется запущенный Redis-сервер. Сейчас при недоступном Redis подписка падает и не переподключается; в логе ошибка появляется только при завершении `act` (`WARNING ... Redis-пульт: Error ... connecting to localhost:6379` — B-04). `remote.py` читает клавиши через `msvcrt.getch()` и декодирует их как UTF-8, поэтому русская раскладка не работает (проверяйте `S/M/Q` в английской или чините B-04).
+- Адрес: `redis://localhost:6379`, канал `act:control`; зашито в `adapters/redis_control.py` и `remote.py`.
+- Команды: `talk`, `skip`, `mute`, `stop`.
+- Запуск: `uv run remote` (`msvcrt`, английская раскладка) или `uv run test_0.py` (`pynput` + Redis, глобальные клавиши/AI-кнопка/мышь).
+- Требуется запущенный Redis. При недоступном Redis подписка падает без переподключения; ошибка появляется только при остановке `act` (B-04).
+- `test_0.py` использует inline-зависимости PEP 723 (`pynput`, `redis`); AI-кнопка определяется по `vk == 255` и зависит от ноутбука.
 
 ---
 
@@ -538,57 +596,62 @@ nodes:{"event":"payload","type":"stateEvents","id":"mini","payload":{"event":"se
 ```text
 act/
 ├─ src/act/
-│  ├─ main.py                     точка входа: создаёт StreamLoop, запускает/останавливает
-│  ├─ remote.py                   консольный пульт: клавиши → Redis
+│  ├─ main.py                     точка входа: StreamLoop, запуск/остановка
+│  ├─ remote.py                   консольный Redis-пульт (msvcrt)
 │  ├─ check_llm.py                ручная проверка связи с LLM
 │  ├─ pipeline/
-│  │  └─ stream_loop.py           АКТУАЛЬНЫЙ оркестратор: сборка сервисов и главный цикл
+│  │  └─ stream_loop.py           оркестратор: TTS, STT, Redis, аватар, Brain, Twitch
 │  ├─ adapters/
 │  │  ├─ chat/twitch.py           Twitch IRC-клиент (поток)
 │  │  ├─ avatar_ws.py             WebSocket-клиент аватара
 │  │  └─ redis_control.py         подписка на Redis-команды
 │  ├─ filter/
 │  │  ├─ filter_twitch_chat.py    фильтр мусора
-│  │  └─ words.txt                словарь банвордов (сейчас не подключён)
+│  │  └─ words.txt                словарь банвордов (не подключён)
 │  ├─ services/
-│  │  ├─ brain.py                 очередь, промпт, LLM → предложения/ACTION → TTS
-│  │  ├─ tts_player.py            очередь фраз и воспроизведение
-│  │  └─ README.md                ТЗ на управление пайплайном (не полностью реализовано)
+│  │  ├─ brain.py                 очередь, промпт, LLM → TTS/ACTION
+│  │  ├─ tts_player.py            очередь фраз + события субтитров
+│  │  ├─ subtitles.py             SubtitleService (события + подписчики)
+│  │  └─ README.md                ТЗ на управление пайплайном (не реализовано полностью)
 │  └─ core/
 │     ├─ llm.py                   HTTP-клиент Ollama (стриминг)
 │     ├─ context.py               память на 10 сообщений
-│     ├─ controller.py            StreamController: mute / skip / stop
+│     ├─ controller.py            StreamController: talk / mute / skip / stop
+│     ├─ stt/listener.py          Silero VAD + GigaAM-v3 (STT)
 │     ├─ setup_loguru.py          настройка логов
 │     ├─ events.py                закомментированный мёртвый файл
 │     ├─ audio/output.py          ресемплинг, stereo, VB-Cable, громкость, abort
 │     ├─ tools/
-│     │  ├─ registry.py           реестр инструментов и валидация аргументов
+│     │  ├─ registry.py           реестр инструментов и валидация
 │     │  └─ executor.py           исполнитель действий → AvatarClient
 │     └─ tts/
 │        ├─ base.py               интерфейс TTS-движка
 │        ├─ registry.py           выбор движка по имени
 │        ├─ config.py             чтение config/tts.yaml
-│        ├─ silero_engine.py      локальный Silero (используется сейчас)
-│        ├─ kokoro_engine.py      Kokoro (пути в конфиге не совпадают с файлами)
+│        ├─ silero_engine.py      локальный Silero (используется)
+│        ├─ kokoro_engine.py      Kokoro (пути в конфиге неверные)
 │        └─ fallback_engine.py    цепочка движков (не подключена)
 ├─ config/
-│  ├─ system.yaml                 характер персонажа и правила действий
-│  └─ tts.yaml                    движок, голос, аудиопараметры
+│  ├─ system.yaml                 характер персонажа и действия
+│  └─ tts.yaml                    движок, голос, аудио
 ├─ docs/
 │  ├─ HOW_IT_WORKS.md             этот документ
 │  └─ pipeline.svg                визуальная схема
-├─ TODO.md                        список всех багов и недочётов
+├─ README.md                      инструкция для GitHub
+├─ TODO.md                        баги и бэклог
+├─ test_0.py                      глобальные горячие клавиши (pynput + Redis)
+├─ test_stt.py                    ручной тест VAD + GigaAM
+├─ test_avatar.py                 ручной замер задержки аватара
+├─ measure_silero_latency.py      ручной бенчмарк Silero
+├─ google_colab.ipynb             Ollama + прокси + туннель
 ├─ tts_models/                    ONNX-модели (в git не входят)
 ├─ packages/silero-tts-onnx/      вендорная библиотека Silero TTS
-├─ google_colab.ipynb             серверная часть: Ollama + прокси + туннель
-├─ measure_silero_latency.py      ручной бенчмарк Silero (путь модели по умолчанию устарел)
-├─ test_avatar.py                 ручной замер задержки аватара
-├─ logs/                          логи по датам (в git не входят)
+├─ logs/                          логи по датам
 ├─ .env                           OLLAMA_BASE_URL (в git не входит)
-└─ pyproject.toml                 зависимости и команды `act`, `remote`, `test_avatar`
+└─ pyproject.toml                 зависимости и команды `act`, `remote`
 ```
 
-`packages/silero-tts-onnx/` — отдельная большая библиотека, которая умеет синтезировать русскую речь. Приложение использует из неё класс `SileroTTS`. Внутренности библиотеки для понимания пайплайна не нужны.
+`packages/silero-tts-onnx/` — отдельная библиотека для русского Silero TTS; приложение использует класс `SileroTTS`.
 
 ---
 
@@ -597,88 +660,82 @@ act/
 ### 8.1. Что нужно заранее
 
 - Windows 10/11;
-- Python 3.14 (указан в `.python-version`);
-- пакетный менеджер [uv](https://docs.astral.sh/uv/);
-- установленный **VB-Audio Hi-Fi Cable**;
+- Python 3.14 (`.python-version`);
+- [uv](https://docs.astral.sh/uv/);
+- **VB-Audio Hi-Fi Cable**;
 - интернет;
-- аккаунт Google для Colab (желательно GPU T4);
-- по желанию: Redis-сервер на `localhost:6379` (для пульта) и клиент аватара на `ws://127.0.0.1:55639`.
+- аккаунт Google для Colab (GPU T4);
+- для STT: микрофон и пакет `onnx-asr` (сейчас не в `pyproject.toml`);
+- по желанию: Redis на `localhost:6379`, клиент аватара на `ws://127.0.0.1:55402`.
 
 ### 8.2. Установка
 
 ```powershell
 uv sync
+uv add onnx-asr
 ```
 
-`uv` создаст `.venv`, поставит зависимости и локальный пакет `silero-onnx-tts` из `packages/`.
+`uv sync` ставит зависимости и локальный пакет `silero-onnx-tts`. `uv add onnx-asr` нужен, потому что `listener.py` импортирует `onnx_asr`, а в `pyproject.toml` его пока нет; смотрите `faster-whisper` в зависимостях — он сейчас не используется.
 
-> Запускайте `act` из корня проекта: путь к Silero-модели в конфиге относительный и сейчас считается от текущего каталога (B-08).
+> Запускайте `act` из корня проекта: путь к Silero-модели относительный (B-08).
 
 ### 8.3. Запуск LLM в Colab
 
-1. Откройте `google_colab.ipynb` в Google Colab.
-2. Выберите GPU (T4).
-3. Выполните ячейки по порядку:
-   - проверка GPU и установка Ollama;
-   - запуск `ollama serve`;
-   - `ollama pull gemma3:12b`;
-   - запуск FastAPI-прокси;
-   - запуск Cloudflare Tunnel.
-4. Скопируйте напечатанный URL `https://....trycloudflare.com`.
-5. Вставьте его в `.env` в корне проекта:
+1. Откройте `google_colab.ipynb`, выберите GPU (T4).
+2. Выполните ячейки: установка Ollama → `ollama serve` → `ollama pull gemma3:12b` → FastAPI-прокси → Cloudflare Tunnel.
+3. Скопируйте URL `https://....trycloudflare.com`.
+4. Создайте `.env`:
 
 ```env
 OLLAMA_BASE_URL=https://....trycloudflare.com
 ```
 
-Проверить, что туннель жив, можно в браузере: `URL/api/tags` должен вернуть JSON со списком моделей.
+Проверка: `URL/api/tags` возвращает JSON со списком моделей.
 
-### 8.4. Запуск самого act
+### 8.4. Запуск act
 
 ```powershell
 uv run act
 ```
 
-Или:
-
-```powershell
-uv run python -m act.main
-```
-
-Ожидаемый порядок в логе (пример из реального запуска):
+Ожидаемый порядок в логе:
 
 ```text
 TTS: выбран движок 'silero'
 SileroEngine: загружен (silero_onnx, sr=48000)
 TTSPlayer: запущен (engine=silero)
-LLMClient.load_straem_model: модель gemma3:12b загружена
+STTListener: готов (...)
 Brain.start: Успешно
 TwitchChat подключён, слушаю
 ```
 
-(В текущем коде в логе VB-Cable печатается с ошибкой форматирования `ID %d (%d Hz)` — B-07.)
+Остановка — `Ctrl+C`: `main()` в `finally` вызывает `StreamLoop.stop()`, который останавливает Brain, TTS, Twitch, STT, аватар, очищает субтитры и отменяет Redis-задачу.
 
-Остановка — `Ctrl+C`: `main()` в `finally` вызывает `StreamLoop.stop()`, который останавливает Brain (с выгрузкой модели), TTS, Twitch-поток, аватар и отменяет Redis-задачу.
+### 8.5. STT и Talk mode
 
-### 8.5. Запуск пульта
+STT стартует вместе с приложением, но микрофон выключен. Включение:
 
-В отдельном терминале с запущенным Redis:
+- `uv run remote` → `L`;
+- `uv run test_0.py` → AI-кнопка / `Home` / мышь «назад»;
+- вручную в Redis: `PUBLISH act:control talk`.
+
+Выключение тем же действием: микрофон в муте, текущий ответ договаривается, возвращается Twitch-чат. Подробнее о пайплайне — шаг 8 в разделе 3.1.
+
+### 8.6. Пульт и горячие клавиши
 
 ```powershell
-uv run remote
+# Redis должен быть запущен
+uv run remote        # L / S / M / Q, английская раскладка
+uv run test_0.py     # глобальные клавиши и AI-кнопка (pynput + Redis)
 ```
 
-Клавиши: `S` — skip, `M` — mute, `Q` — stop/resume. Русская раскладка сейчас не работает (B-04).
-
-### 8.6. Проверка только LLM
-
-Если кажется, что проблема в модели или туннеле:
+### 8.7. Проверка только LLM
 
 ```powershell
 uv run python -m act.check_llm
 ```
 
-Скрипт отправит один запрос и напечатает ответ. **Сейчас он не вызывает `load_dotenv()`**, поэтому при запуске без экспортированного `OLLAMA_BASE_URL` возьмёт `http://localhost:11434` и не найдёт модель/туннель. До исправления B-05 задайте переменную вручную:
+Скрипт не вызывает `load_dotenv()` (B-05), поэтому до исправления задайте переменную вручную:
 
 ```powershell
 $env:OLLAMA_BASE_URL = "https://....trycloudflare.com"
@@ -691,99 +748,99 @@ uv run python -m act.check_llm
 
 | Симптом | Вероятная причина | Что проверить |
 |---|---|---|
-| `TTSPlayer: VB-Cable не найден` | нет устройства `HI-FI CABLE INPUT` или это обычный VB-Cable | установить VB-Audio Hi-Fi Cable; посмотреть имена устройств в Windows |
-| `Не удалось загрузить модель LLM` | Colab спит, туннель закрыт, URL устарел, модель не скачана | открыть `OLLAMA_BASE_URL/api/tags`, обновить `.env`, перезапустить `act` |
-| `check_llm` стучится в `localhost` | не загружен `.env` (B-05) | задать `$env:OLLAMA_BASE_URL` вручную или починить `check_llm.py` |
-| Текст в логе есть, звука нет | TTS не смог синтезировать; VB-Cable не тот; громкость 0; ошибка PortAudio потеряна (B-06) | лог `TTS ... Ошибка`; выход кабеля (`CABLE Output` / `Hi-Fi Cable Output`) в OBS/Discord; громкость; stderr на traceback PortAudio |
-| Ошибка в консоли есть, в лог-файле нет | используется `print`/stdout вместо Loguru (B-07) | проверять stdout терминала; исправить логирование |
-| `[ACTION: ...]` в ответе — действие не срабатывает, в консоли `IndexError: no such group` | баг парсера B-01 | исправить `_ACTION_RE`/`_try_extract_action` в `brain.py` |
-| `play_sound` не звучит | инструмент не реализован в `Executor` (B-02) | реализовать или убрать из промпта/реестра |
-| Аватар не реагирует | окно аватара закрыто; неверные имена состояний/регистр; WebSocket оборвался (B-03) | запустить клиент аватара на `127.0.0.1:55639`; проверить лог `AvatarClient`; сверить состояния |
-| `WARNING ... Redis-пульт: Error ... connecting to localhost:6379` при выходе | Redis не запущен; фоновая задача упала при старте (B-04) | запустить Redis или починить адаптер; во время работы пульт недоступен |
-| Пульт не реагирует на русской раскладке | `msvcrt.getch().decode("utf-8")` ломает кириллицу (B-04) | переключиться на английскую раскладку или починить `remote.py` |
-| Не найден каталог модели Silero / Kokoro | запуск не из корня проекта; неверные пути Kokoro в `config/tts.yaml` (B-08) | запускать из корня; поправить пути/резолвинг от `PROJECT_ROOT` |
-| Сообщения в Twitch есть, в логе нет | фильтр отбросил или IRC-поток умер (последнее — навсегда, reconnect нет) | DEBUG-строки «Пропущено…»; консольное «Успешно подключились»; перезапустить при обрыве |
-| Ответы с большой задержкой, сообщения теряются | очередь Brain переполнена (max 10), речь медленнее чата | это задумано; уменьшить поток или ускорить TTS; ждать окно 2 с |
-| `ConnectTimeout` при выходе | Colab уже закрыт, `stop_stream_client` не может выгрузить модель | безвредно; закрывайте Colab после остановки `act` |
-| Кракозябры в PowerShell | лог записан в UTF-8, PowerShell читает как ANSI | `Get-Content -Encoding utf8 ...` или открыть в VS Code |
-| Английские слова не озвучиваются | Silero русская, латиница вырезается | говорить по-русски или переключить движок |
-| Голос быстрый/низкий | ресемплинг под частоту кабеля | проверить формат устройства в Windows |
-| После перезапуска Colab бот молчит | в `.env` старый URL | обновить `OLLAMA_BASE_URL` и перезапустить |
+| `ModuleNotFoundError: No module named 'onnx_asr'` | `onnx-asr` не установлен (B-27) | `uv add onnx-asr` или добавить зависимость в `pyproject.toml` |
+| `TTSPlayer: VB-Cable не найден` | нет `HI-FI CABLE INPUT` или это обычный VB-Cable | установить VB-Audio Hi-Fi Cable; проверить устройства Windows |
+| `Не удалось загрузить модель LLM` | Colab спит, туннель/URL устарел, модель не скачана | открыть `OLLAMA_BASE_URL/api/tags`, обновить `.env`, перезапустить `act` |
+| `check_llm` стучится в `localhost` | не загружен `.env` (B-05) | задать `$env:OLLAMA_BASE_URL` или исправить `check_llm.py` |
+| Текст в логе есть, звука нет | ошибка TTS/PortAudio (B-06), не тот кабель, громкость 0 | `TTS ... Ошибка`; stderr на traceback PortAudio; выход кабеля в OBS/Discord |
+| Ошибка в консоли есть, в файле лога нет | `print`/traceback вместо Loguru (B-07) | проверять stdout; исправить логирование |
+| `[ACTION: ...]` не срабатывает | битый аргумент/инструмент, `play_sound` не реализован (B-02), аватар недоступен (B-03) | лог `ACTION rejected`/`ACTION dispatch`; `AvatarClient`; `last_state_ok` |
+| `play_sound` не звучит | не реализован в `Executor` (B-02) | реализовать или убрать из промпта/реестра |
+| STT не слушает | Talk mode выключен, неверный `mic_index` (19), нет `onnx-asr`/моделей | включить `talk`, проверить устройство в `listener.py`, лог `STTListener` |
+| STT слышит саму стримершу | нет подавления эха TTS (B-28) | выключить громкость/использовать наушники; в будущем echo suppression |
+| В Talk mode отвечает на старые сообщения чата | `controller.brain` не установлен, очередь Brain не очищена (B-29) | исправить связку в `StreamLoop`/`Controller` |
+| `WARNING Redis-пульт: Error ... connecting to localhost:6379` при выходе | Redis не запущен, фоновая задача упала при старте (B-04) | запустить Redis; исправить reconnect |
+| Пульт не реагирует на русской раскладке | `msvcrt.getch().decode("utf-8")` (B-04) | английская раскладка или исправление `remote.py` |
+| Не найден каталог модели Silero / Kokoro | запуск не из корня; неверные пути Kokoro (B-08) | запускать из корня; исправить пути/резолвинг |
+| Twitch-сообщения пропали | IRC-поток умер, reconnect нет (B-11) | перезапустить; проверить лог подключения |
+| Ответы с задержкой, сообщения теряются | очередь Brain max 10, пауза 2 с, медленный TTS | это задумано; уменьшить поток/ускорить TTS |
+| Кракозябры в PowerShell | лог в UTF-8, PowerShell читает как ANSI | `Get-Content -Encoding utf8 ...` или VS Code |
+| Колокольчик/эхо в микрофоне | TTS из колонок попадает в микрофон (B-28) | наушники/подавление эха |
+| После перезапуска Colab бот молчит | старый URL в `.env` | обновить `OLLAMA_BASE_URL` и перезапустить |
 
 ### 9.1. Как код реагирует на ошибки
 
 | Где | Что происходит |
 |---|---|
-| Twitch-поток | исключение → поток завершается; автопереподключения нет; traceback в stdout |
-| Фильтр | сообщение просто не попадает дальше |
-| LLM | исключение ловится в `Brain._process_queue`, печатается в stdout (`type: message`), контекст не обновляется, сообщение теряется, очередь идёт дальше |
-| Brain / ACTION | `IndexError`/ошибки обработки печатаются в stdout; задачи действий не отслеживаются (B-01, B-10) |
+| Twitch-поток | исключение → поток завершается; reconnect нет; traceback в stdout |
+| Фильтр | сообщение не попадает дальше |
+| LLM | исключение ловится в `Brain._process_queue` и печатается в stdout, контекст не обновляется, сообщение теряется |
+| Brain / ACTION | ошибки парсера логируются; задачи действий не отслеживаются (B-10) |
 | TTS | ошибка синтеза логируется, очередь продолжает работу |
 | Аудиовыход | ошибки PortAudio в не-abort случае могут потеряться (B-06) |
 | VB-Cable | на старте `TTSPlayer` падает, программа завершается |
+| STT | ошибка загрузки моделей роняет `StreamLoop.start()`; ошибки callback в `_schedule()` не логируются (B-28) |
 | Redis-пульт | ошибка подключения всплывает только при остановке как `WARNING`; во время работы пульт недоступен (B-04) |
-| AvatarClient | при старте ошибка логируется, программа продолжает работу; при отправке ошибка логируется, соединение не восстанавливается |
-| Shutdown | ошибка выгрузки LLM логируется, остальные сервисы всё равно останавливаются |
+| AvatarClient | при старте/отправке ошибки логируются, reconnect нет; Executor не проверяет результат |
+| Shutdown | ошибка выгрузки LLM логируется, остальные сервисы всё равно останавливаются; STT-потоки не join |
 
 ---
 
 ## 10. Что реально работает, а что нет
 
-Это важно, потому что `services/README.md` (ТЗ) и старые заметки описывают в том числе **будущее** поведение.
-
-### 10.1. Работает сейчас
+### 10.1. Работает сейчас (по коду)
 
 - чтение публичного Twitch-чата (`#onikeloyan`);
-- фильтрация мусора (кроме банвордов — они не подключены);
-- очередь сообщений Brain;
-- системный промпт + память на 10 сообщений;
+- фильтрация мусора (кроме банвордов — не подключены);
+- очередь Brain, системный промпт, память на 10 сообщений;
 - стриминговый ответ Ollama;
-- нарезка ответа на предложения;
-- локальный Silero TTS;
-- вывод звука в VB-Cable, программный mute и `abort`;
-- логирование в файл (частично — см. B-07);
-- корректная остановка по `Ctrl+C`;
-- удалённое управление `skip`/`mute`/`stop` через Redis — если Redis поднят и адаптер не упал при старте;
-- подключение к Avatar WebSocket и отправка `stateEvents` — если клиент аватара запущен; но ветка `ACTION` сейчас сломана (B-01).
+- нарезка на предложения и локальный Silero TTS;
+- вывод звука в VB-Cable, mute/abort;
+- ветка `[ACTION: ...]` → `set_avatar` → WebSocket аватара (если аватар доступен);
+- `SubtitleService`: события show/hide/clear + DEBUG-логи + подписка;
+- Redis-команды `talk / skip / mute / stop` (если Redis запущен и задача не упала);
+- STT-конвейер Silero VAD + GigaAM-v3 и Talk mode (после установки `onnx-asr` и настройки микрофона; есть баги B-28, B-29);
+- глобальные горячие клавиши `test_0.py`;
+- логирование (частично) и штатная остановка.
 
 ### 10.2. Есть в коде, но не подключено / не работает
 
-| Что | Где | Почему не работает |
+| Что | Где | Почему |
 |---|---|---|
-| Парсер `[ACTION: ...]` | `services/brain.py` | `IndexError` из-за одной группы в regex (B-01) |
 | `play_sound` | `core/tools/executor.py` | реестр/промпт есть, реализации звука нет (B-02) |
-| `change_scene` | промпт/реестр/executor | удалён из реестра/промпта, но упоминания в промпте остались (B-02) |
-| `set_expression` / `set_state` в Executor | `core/tools/executor.py` | ветки есть, но `registry` их не разрешает |
-| `FallbackEngine` | `core/tts/fallback_engine.py`, `core/tts/factory.py` | `tts.fallback` не читается фабрикой; `load()` не перебирает движки |
-| Kokoro TTS | `core/tts/kokoro_engine.py`, `config/tts.yaml` | пути в конфиге не совпадают с реальными файлами (`tts_models/kokoro_onnx/...`), загрузка блокирует event loop |
-| Edge TTS | `config/tts.yaml`, `pyproject.toml` | движка нет, регистрация закомментирована |
-| Piper-модель | `tts_models/ru_RU-irina-medium.onnx` | файл есть, кода движка нет |
-| `words.txt` (банворды) | `filter/words.txt` | файл не читается, в `StreamLoop` передаётся `banned_words=[]` |
+| `set_expression` / `set_state` в Executor | `core/tools/executor.py` | ветки есть, но registry их не разрешает |
+| `FallbackEngine` | `core/tts/factory.py`, `fallback_engine.py` | `tts.fallback` не читается фабрикой; `load()` не перебирает движки |
+| Kokoro TTS | `core/tts/kokoro_engine.py`, `config/tts.yaml` | пути в конфиге не совпадают с `tts_models/kokoro_onnx/`; загрузка блокирует loop |
+| Edge TTS | `config/tts.yaml`, `pyproject.toml` | движка нет |
+| Piper-модель | `tts_models/ru_RU-irina-medium.onnx` | файла движка нет |
+| `words.txt` | `filter/words.txt` | не читается, `banned_words=[]` (B-15) |
 | `check_llm.py` | `src/act/check_llm.py` | не загружает `.env`, не закрывает клиент в `finally` (B-05) |
-| `measure_silero_latency.py` | корень | путь модели по умолчанию устарел, `--sample-rate` не используется, дублирует предобработку |
-| `AudioOutput.set_volume()` / `abort()` | `core/audio/output.py` | теперь вызываются из `StreamController`/`TTSPlayer`, но с оговорками по громкости и потоку (B-09, B-12) |
-| Redis-пульт | `adapters/redis_control.py`, `remote.py` | работает только если Redis доступен на старте; нет reconnect, русская раскладка сломана (B-04) |
-| AvatarClient | `adapters/avatar_ws.py` | подключается, но молча игнорирует отсутствие связи; нет reconnect; имена состояний не сверены (B-03) |
+| `measure_silero_latency.py` | корень | путь модели по умолчанию устарел, `--sample-rate` не используется (B-20) |
+| Рендерер субтитров | — | UI/OBS/WebSocket-подписчика пока нет, только DEBUG-лог |
+| `onnx-asr` | `pyproject.toml` | импортируется в `listener.py`, но не указан в зависимостях (B-27) |
+| Автопереподключение Twitch/Redis/аватара | adapters | отсутствует (B-03, B-04, B-11) |
+| Ретраи LLM | `core/llm.py` | отсутствуют (B-13) |
+| Подавление эха TTS → микрофон | `core/stt/listener.py` | нет связи с TTSPlayer (B-28) |
 
-### 10.3. Только в планах (из `services/README.md` и других заметок)
+### 10.3. Только в планах (из `services/README.md` и заметок)
 
-- `pause` / `resume` с состояниями `IDLE/ACTIVE/PAUSED/STOPPING/STOPPED` и единым `asyncio.Lock`;
-- `PipelineController`, `LLMWorker` с `cancel()` и закрытием HTTP-соединения, флаг `accepting_new`;
-- горячие клавиши и ввод команд из консоли основного процесса (не через Redis);
-- ограничение длины фразы 300 символов и принудительный сброс через 5 секунд без токенов;
-- липсинк и мимика рта, PNG-анимация при звуке;
-- `RemoteTTSEngine` по WebSocket;
-- endpoint `/cancel` на Colab-прокси (если понадобится);
-- история диалога между запусками, мультиканальность.
+- `pause` / `resume` с состояниями `IDLE/ACTIVE/PAUSED/STOPPING/STOPPED` и общим `asyncio.Lock`;
+- `PipelineController`, `LLMWorker.cancel()`, `accepting_new`;
+- лимит длины фразы 300 символов и принудительный флаш через 5 с;
+- липсинк/мимика рта, PNG-анимация при звуке;
+- `RemoteTTSEngine`, Edge TTS, Piper;
+- `/cancel` на Colab-прокси;
+- долговременная память, история между запусками, мультиканальность.
 
 ### 10.4. Легаси и мёртвый код
 
-- `src/act/pipeline/stream_loop.py` — **больше не легаси**: это актуальный оркестратор, который вызывает `main.py`.
-- `src/act/core/events.py` — полностью закомментирован.
+- `src/act/pipeline/stream_loop.py` — актуальный оркестратор (не легаси).
+- `src/act/core/events.py` — закомментирован.
 - `src/act/actors/__init__.py` — пустой пакет.
 - `src/act/__init__.py` — неиспользуемая `main()` с `Hello from act!`.
-- `src/act/services/README.md` — это ТЗ/план (с нереализованными пунктами и служебной фразой в конце); актуальное описание — этот документ и `TODO.md`.
-- `plan.txt`, `EVENT.md` — исторические заметки и планы, не описание текущего кода.
+- `src/act/services/README.md` — ТЗ/план с нереализованными пунктами и служебной фразой в конце; не описание текущей реализации.
+- `plan.txt`, `EVENT.md` — исторические заметки.
+- `test_stt.py` — ручной прототип STT (не подключён к приложению, дублирует часть `listener.py`).
 
 ---
 
@@ -791,33 +848,37 @@ uv run python -m act.check_llm
 
 | Термин | Что это простыми словами |
 |---|---|
-| **LLM** | Большая языковая модель, которая генерирует текст. Здесь — `gemma3:12b`. |
-| **Ollama** | Программа, которая запускает LLM и отдаёт HTTP API. |
-| **Токен** | Маленький кусочек текста, которым модель отвечает по частям. |
+| **LLM** | Языковая модель; здесь `gemma3:12b` в Ollama. |
+| **Ollama** | Программа, запускающая LLM и отдающая HTTP API. |
+| **Токен** | Кусочек текста, которым модель отвечает по частям. |
 | **Стриминг** | Ответ приходит постепенно, а не целиком в конце. |
-| **TTS** | Text-to-Speech, синтез речи из текста. |
-| **Silero** | Русская TTS-модель, работающая локально через ONNX. |
-| **ONNX** | Формат модели, оптимизированный для быстрого запуска. |
-| **Colab** | Облачный ноутбук Google с бесплатным GPU. |
-| **Cloudflare Tunnel** | Публичный HTTPS-адрес, который пробрасывает трафик на ваш Colab. |
+| **TTS** | Text-to-Speech, синтез речи из текста (здесь Silero). |
+| **STT** | Speech-to-Text, распознавание речи (здесь Silero VAD + GigaAM-v3). |
+| **VAD** | Детектор речи (Voice Activity Detection), определяет начало/конец фразы. |
+| **Talk mode** | Режим «слушаю только создателя»: микрофон включён, Twitch-чат игнорируется. |
+| **Горячие клавиши** | `test_0.py` на `pynput` → команды в Redis (`talk/skip/mute/stop`). |
+| **ONNX** | Формат моделей для быстрого запуска без тяжёлых зависимостей. |
+| **Colab** | Облачный ноутбук Google с GPU. |
+| **Cloudflare Tunnel** | Публичный HTTPS-адрес, пробрасывающий трафик на Colab. |
 | **NDJSON** | Поток, где каждая строка — отдельный JSON. |
-| **VB-Cable** | Виртуальный аудиокабель: программа пишет в него звук, другая программа читает как микрофон. |
-| **WASAPI** | Windows-аудио-API, через который идёт запись в кабель. |
-| **Backpressure** | Очередь переполняется — производитель начинает ждать, а не копить бесконечно. |
-| **Контекст** | Последние сообщения диалога, которые LLM видит перед ответом. |
-| **Системный промпт** | Инструкция, которая задаёт характер и правила персонажа. |
-| **ACTION** | Тег `[ACTION: tool arg]` в начале ответа LLM, который превращается в вызов инструмента (аватар/звук). |
-| **Executor** | Исполнитель действий: получает `tool/arg` от Brain и вызывает адаптер (например, AvatarClient). |
-| **Registry** | Реестр разрешённых инструментов и допустимых значений аргументов. |
-| **Avatar WebSocket** | Локальный WebSocket-протокол внешнего клиента аватара; сюда уходят `stateEvents`. |
-| **Redis-пульт** | Публикация команд `skip/mute/stop` в Redis-канал `act:control`; `act` их слушает. |
-| **StreamLoop** | Класс-оркестратор в `pipeline/stream_loop.py`: собирает сервисы и крутит главный цикл. |
+| **VB-Cable** | Виртуальный аудиокабель: `act` пишет звук, OBS/VRChat читают его как микрофон. |
+| **WASAPI** | Windows-аудио-API, через который идёт вывод в кабель. |
+| **Backpressure** | Очередь заполнена — производитель ждёт, а не копит бесконечно. |
+| **Контекст** | Последние сообщения диалога, которые видит LLM. |
+| **Системный промпт** | Инструкция характера и правил персонажа (`config/system.yaml`). |
+| **ACTION** | Тег `[ACTION: tool arg]` в начале ответа LLM → вызов инструмента. |
+| **Executor** | Исполнитель действий: получает `tool/arg` от Brain и вызывает адаптер. |
+| **Registry** | Реестр разрешённых инструментов и значений аргументов. |
+| **Avatar WebSocket** | Локальный WebSocket-протокол внешнего аватара; шлём `stateEvents`. |
+| **SubtitleService** | Отдельный сервис событий субтитров: хранит текст и уведомляет подписчиков. |
+| **Redis-пульт** | Публикация команд `talk/skip/mute/stop` в Redis-канал `act:control`. |
+| **StreamLoop** | Оркестратор в `pipeline/stream_loop.py`: собирает сервисы и крутит главный цикл. |
 
 ---
 
 ## 12. Как читать код без ИИ
 
-Начните с `src/act/main.py` → `src/act/pipeline/stream_loop.py` — это места, где всё собирается вместе:
+Начните с `src/act/main.py` → `src/act/pipeline/stream_loop.py`:
 
 ```text
 main.py
@@ -827,23 +888,25 @@ main.py
    ├─ start():
    │  ├─ TTSConfig.load("config/tts.yaml")
    │  ├─ AudioOutput(...)
-   │  ├─ build_engine(cfg)                 → SileroEngine
-   │  ├─ TTSPlayer(engine, output).start() → find_vbcable + load + очередь
-   │  ├─ StreamController(tts)
+   │  ├─ build_engine(cfg)                  → SileroEngine
+   │  ├─ SubtitleService()
+   │  ├─ TTSPlayer(engine, output, callbacks).start()
+   │  ├─ STTListener(on_prompt=_on_creator_prompt).start() в to_thread
+   │  ├─ StreamController(tts, stt=stt)
    │  ├─ asyncio.create_task(listen_control_commands(controller))  → Redis
-   │  ├─ AvatarClient().start()            → WebSocket аватара
-   │  ├─ Executor(avatar)
+   │  ├─ AvatarClient().start(); Executor(avatar)
    │  ├─ Brain(tts, controller, executor).start()  → LLM + очередь
-   │  ├─ TwitchChat().start()              → поток IRC
+   │  ├─ TwitchChat().start()                      → поток IRC
    │  └─ FilterTwitchChat(banned_words=[])
    └─ run():
       while True:
-        raw = message_queue.get(...)        → [user]: text
-        chat_filter.filter_one(raw)         → ChatMessage | None
-        brain.enqueue(user, text, meta)     → asyncio.Queue
+        raw = message_queue.get(...)               → [user]: text
+        if controller.talk_mode: continue
+        chat_filter.filter_one(raw)                → ChatMessage | None
+        brain.enqueue(user, text, meta={"source":"twitch"})
 ```
 
-Дальше углубляйтесь по одной ветке:
+Дальше по веткам:
 
 ```text
 Brain._process_queue()
@@ -851,12 +914,18 @@ Brain._process_queue()
    ├─ _build_prompt()          system + context + text
    ├─ _stream_llm()            LLMClient.stream_ask_generator()
    └─ _flush_tts_buffer()      токены → предложения → tts_player.speak()
-        ├─ _try_extract_action()  → registry.validate() → Executor.execute()
+        ├─ _try_extract_action() → registry.validate() → Executor.execute()
         │                            └─ AvatarClient.set_state() → WebSocket
         └─ TTSPlayer._process_queue()
-           ├─ engine.synthesize(text)       → Silero
-           └─ AudioOutput.play(chunks)
-                └─ _AudioWriter → sounddevice → VB-Cable
+           ├─ _emit(on_phrase_started) → SubtitleService
+           ├─ engine.synthesize(text) → Silero
+           ├─ AudioOutput.play(chunks) → _AudioWriter → VB-Cable
+           └─ finally: _emit(on_phrase_finished) → SubtitleService
+
+STTListener:
+  InputStream → _raw_queue → _vad_worker → _phrase_queue → _stt_worker
+    → _emit_prompt → loop.call_soon_threadsafe → StreamLoop._on_creator_prompt
+    → Brain.enqueue(source="creator")
 ```
 
 ### 12.1. Куда идти, если хочется поменять…
@@ -864,23 +933,24 @@ Brain._process_queue()
 | Хочу поменять | Файл |
 |---|---|
 | Канал Twitch | `adapters/chat/twitch.py` → `CHAN` |
-| Характер персонажа и правила действий | `config/system.yaml` |
-| Список инструментов действий | `core/tools/registry.py` + `core/tools/executor.py` + `config/system.yaml` |
-| Модель LLM | `services/brain.py` → `model="gemma3:12b"` (и `ollama pull` в Colab) |
-| Адрес LLM / Colab | `.env` → `OLLAMA_BASE_URL` |
-| Адрес аватара / состояния | `adapters/avatar_ws.py`, `core/tools/registry.py` |
-| Канал и URL Redis | `adapters/redis_control.py`, `remote.py` |
-| Движок и голос TTS | `config/tts.yaml` |
-| Правила фильтрации чата и банворды | `filter/filter_twitch_chat.py`, `filter/words.txt` |
-| Длину памяти диалога | `core/context.py` → `max_messages` |
+| Характер и правила действий | `config/system.yaml` |
+| Инструменты действий | `core/tools/registry.py` + `executor.py` + `config/system.yaml` |
+| Модель LLM | `services/brain.py` + `google_colab.ipynb` |
+| Адрес LLM | `.env` → `OLLAMA_BASE_URL` |
+| Адрес/состояния аватара | `adapters/avatar_ws.py`, `core/tools/registry.py` |
+| Микрофон, VAD, STT-модель | `core/stt/listener.py` |
+| Redis URL/канал | `adapters/redis_control.py`, `remote.py`, `test_0.py` |
+| Движок/голос TTS | `config/tts.yaml` |
+| Правила фильтра/банворды | `filter/filter_twitch_chat.py`, `filter/words.txt` |
+| Память диалога | `core/context.py` |
 | Разбиение ответа на фразы | `services/brain.py` → `_flush_tts_buffer()` |
-| Паузу между ответами | `services/brain.py` → `await asyncio.sleep(2.0)` |
-| Аудиоустройство | `core/audio/output.py` → `find_vbcable_devices()` |
-| Формат звука | `config/tts.yaml` → `audio.target_ch` (`target_sr` перезаписывается устройством) |
-| Поведение `skip`/`stop` | `core/controller.py`, `services/tts_player.py` |
+| Пауза между ответами | `services/brain.py` → `asyncio.sleep(2.0)` |
+| Аудиоустройство | `core/audio/output.py` |
+| События субтитров | `services/subtitles.py`, callbacks в `services/tts_player.py` |
+| Горячие клавиши | `test_0.py` |
 
 ### 12.2. Три правила, которые сэкономят время
 
-1. **Актуальная точка входа — `main.py` → `pipeline/stream_loop.py`.** Всё остальное — библиотеки и адаптеры; `services/README.md` — это ТЗ, а не описание текущего кода.
-2. **Очереди — это границы между мирами.** `queue.Queue` отделяет поток Twitch от `asyncio`; `asyncio.Queue` отделяют Brain от TTS; Redis pub/sub — отдельный поток команд.
-3. **Если меняете API между модулями — меняйте обе стороны и `TODO.md`.** Например, `Brain` вызывает `tts_player.speak()`, `TTSPlayer` вызывает `engine.synthesize()`, а `Brain` → `registry` → `Executor` → `AvatarClient` должны совпадать по именам инструментов и аргументов. Сигнатуры и известные баги — в `TODO.md`.
+1. **Актуальная точка входа — `main.py` → `pipeline/stream_loop.py`.** `services/README.md` — это ТЗ, а не описание текущего кода.
+2. **Очереди и потоки — границы между мирами.** Twitch-поток → `queue.Queue`; микрофон → `_raw_queue`/`_phrase_queue`; Brain → `asyncio.Queue`; TTS → `asyncio.Queue`; Redis pub/sub → `StreamController`.
+3. **Если меняете API между модулями — меняйте обе стороны и проверяйте `TODO.md`.** `Brain` → `tts_player.speak()`, `TTSPlayer` → `engine.synthesize()`, `Brain` → `registry` → `Executor` → `AvatarClient`, `TTSPlayer` → callbacks → `SubtitleService`.

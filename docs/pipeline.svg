@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1520" height="920" viewBox="0 0 1520 920" role="img" aria-labelledby="title desc">
   <title id="title">act — как работает пайплайн</title>
-  <desc id="desc">Схема: Twitch-чат, IRC-клиент, фильтр, очередь Brain, Ollama на Google Colab, сборка предложений и ACTION-ветка к аватару, Silero TTS, аудиовыход в VB-Cable, Redis-пульт и приложение-потребитель.</desc>
+  <desc id="desc">Схема: Twitch-чат, IRC-клиент, фильтр, микрофон и STT (Silero VAD + GigaAM-v3), очередь Brain, Ollama на Google Colab, сборка предложений и ACTION-ветка к аватару, Silero TTS, события субтитров, аудиовыход в VB-Cable, Redis-пульт и приложение-потребитель.</desc>
 
   <style>
     .title   { font-family: "Segoe UI", Arial, sans-serif; font-size: 17px; font-weight: 600; fill: #0f172a; }
@@ -23,11 +23,11 @@
 
   <!-- Заголовок -->
   <text x="70" y="58" font-family="Segoe UI, Arial, sans-serif" font-size="30" font-weight="700" fill="#0f172a">act — как работает пайплайн</text>
-  <text x="70" y="87" font-family="Segoe UI, Arial, sans-serif" font-size="15" fill="#475569">Одно сообщение из Twitch-чата → голос персонажа в виртуальном микрофоне</text>
+  <text x="70" y="87" font-family="Segoe UI, Arial, sans-serif" font-size="15" fill="#475569">Twitch-чат или голос создателя (STT / Talk mode) → голос персонажа в виртуальном микрофоне</text>
 
   <rect x="1170" y="26" width="280" height="58" rx="10" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.5"/>
   <text x="1190" y="47" class="badge"><tspan font-weight="600" fill="#0f172a">Состояние кода</tspan></text>
-  <text x="1190" y="66" class="badge">коммит 8e7a552 · 18.12.2026</text>
+  <text x="1190" y="66" class="badge">коммит 0127f41 · 24.12.2026</text>
 
   <!-- ===================== РЯД 1 ===================== -->
 
@@ -72,10 +72,10 @@
     <rect x="1150" y="130" width="300" height="150" rx="14" fill="#ffffff" stroke="#cbd5e1" stroke-width="2"/>
     <rect x="1151" y="146" width="4" height="118" rx="2" fill="#64748b"/>
     <text x="1168" y="163" class="title">4. Brain: очередь</text>
-    <text x="1168" y="186" class="sub">буфер входящих сообщений</text>
+    <text x="1168" y="186" class="sub">чат Twitch + голос создателя</text>
     <text x="1168" y="214" class="detail">asyncio.Queue, максимум 10</text>
     <text x="1168" y="233" class="detail">переполнена → старые удаляются</text>
-    <text x="1168" y="252" class="detail">контекст: 10 последних реплик</text>
+    <text x="1168" y="252" class="detail">STT creator → приоритет / Talk mode</text>
     <text x="1168" y="273" class="path">services/brain.py</text>
   </g>
 
@@ -122,8 +122,8 @@
     <text x="448" y="426" class="sub">очередь на озвучку</text>
     <text x="448" y="454" class="detail">asyncio.Queue, максимум 10</text>
     <text x="448" y="473" class="detail">одна фраза за раз</text>
-    <text x="448" y="492" class="detail">пауза 0.3 с между фразами</text>
-    <text x="448" y="513" class="path">services/tts_player.py</text>
+    <text x="448" y="492" class="detail">события субтитров → SubtitleService</text>
+    <text x="448" y="513" class="path">services/tts_player.py · subtitles.py</text>
   </g>
 
   <!-- 8. Silero -->
@@ -197,7 +197,7 @@
     <text x="1168" y="643" class="title">12. Результат</text>
     <text x="1168" y="666" class="sub">что получается в итоге</text>
     <text x="1168" y="694" class="detail">голос персонажа в эфире</text>
-    <text x="1168" y="713" class="detail">текст ответа — в консоли и логах</text>
+    <text x="1168" y="713" class="detail">субтитры — события + DEBUG-лог</text>
     <text x="1168" y="732" class="detail">память — 10 последних сообщений</text>
     <text x="1168" y="753" class="path">logs/ГГГГ-ММ-ДД/run_ЧЧ-ММ-СС.log</text>
   </g>
@@ -217,7 +217,7 @@
   <rect x="70" y="800" width="1380" height="72" rx="12" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5" stroke-dasharray="6 5"/>
   <text x="90" y="825" font-family="Segoe UI, Arial, sans-serif" font-size="13" font-weight="600" fill="#0f172a">Что можно менять без кода</text>
   <text x="90" y="847" class="detail">config/system.yaml — характер персонажа   •   config/tts.yaml — движок, голос, аудио   •   .env → OLLAMA_BASE_URL — адрес Colab</text>
-  <text x="90" y="865" class="detail">tts_models/silero_onnx/ — модели Silero   •   logs/ — логи запуска   •   remote.py + Redis :6379 — пульт skip/mute/stop</text>
+  <text x="90" y="865" class="detail">tts_models/silero_onnx/ — Silero TTS   •   STT: Silero VAD + GigaAM-v3 (onnx-asr)   •   remote.py / test_0.py + Redis :6379 — пульт talk/skip/mute/stop</text>
 
-  <text x="70" y="902" class="foot">Схема актуальна для main.py → pipeline/stream_loop.py. Действия: core/tools/ + adapters/avatar_ws.py. Баги и статус: TODO.md.</text>
+  <text x="70" y="902" class="foot">Схема актуальна для main.py → pipeline/stream_loop.py. STT/Talk mode: core/stt/listener.py + core/controller.py. Баги и статус: TODO.md.</text>
 </svg>
