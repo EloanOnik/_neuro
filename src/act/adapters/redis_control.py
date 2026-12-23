@@ -1,6 +1,7 @@
 import asyncio
-import redis.asyncio as redis
 from loguru import logger
+import redis.asyncio as redis
+
 
 async def listen_control_commands(
     controller,
@@ -24,6 +25,8 @@ async def listen_control_commands(
                 controller.toggle_mute()
             elif cmd == "stop":
                 controller.toggle_stop()
+            elif cmd == "talk":
+                controller.toggle_talk()
     except asyncio.CancelledError:
         pass
     finally:

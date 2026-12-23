@@ -151,12 +151,26 @@ class Brain:
 
     def enqueue(self, user: str, text: str, meta: dict):
         if self.queue is None or not self._started:
-            raise RuntimeError("Brain не запущен") 
+            raise RuntimeError("Brain не запущен")
         if self._stopping:
             return
         if self.controller and self.controller.is_stopped:
             return
-            
+
+        is_creator = meta.get("source") == "creator"
+
+        # Если включен режим диалога с создателем — игнорируем сообщения из чата
+        if (
+            self.controller
+            and getattr(self.controller, "talk_mode", False)
+            and not is_creator
+        ):
+            return
+
+        # Если заговорил создатель — очищаем накопившийся хвост чата, чтобы ответить мгновенно
+        if is_creator:
+            self.clear_queue()
+
         payload = {
             "user": user,
             "text": text,
@@ -165,18 +179,11 @@ class Brain:
         }
 
         if self.queue.full():
-            dropped = 0
-            while not self.queue.empty():
-                try:
-                    self.queue.get_nowait()
-                    self.queue.task_done()
-                    dropped += 1
-                except asyncio.QueueEmpty:
-                    break
-            print(f"Brain: очередь переполнена, сброшено сообщений: {dropped}")
+            self.clear_queue()
 
         self.queue.put_nowait(payload)
-        print(f"Brain: enqueue {user}: {text}")
+        logger.debug(f"Brain: enqueue [{meta.get('source')}] {user}: {text}")
+
 
     async def _process_queue(self):
         print("Brain: _process_queue запущен")
