@@ -1,5 +1,7 @@
-from typing import Protocol, AsyncIterator
+from collections.abc import AsyncIterator
 from dataclasses import dataclass
+from typing import Protocol
+
 import numpy as np
 
 

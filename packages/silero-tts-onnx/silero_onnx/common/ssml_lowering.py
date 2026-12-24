@@ -16,7 +16,6 @@ that it has no pitch support.
 """
 import warnings
 from dataclasses import dataclass
-from typing import Optional, Tuple
 
 from ..ssml import ms_to_frames, parse_ssml
 
@@ -27,7 +26,7 @@ class SegmentPlan:
 
     text: str
     rate: float
-    break_ms: Optional[int]
+    break_ms: int | None
     pitch: float = 1.0
 
 
@@ -35,9 +34,9 @@ class SegmentPlan:
 class SsmlPlan:
     """The output of ``SsmlLoweringService.plan``."""
 
-    segments: Tuple[SegmentPlan, ...]
-    leading_break_ms: Optional[int] = None
-    requested_pitches: Tuple[float, ...] = ()
+    segments: tuple[SegmentPlan, ...]
+    leading_break_ms: int | None = None
+    requested_pitches: tuple[float, ...] = ()
 
 
 class SsmlLoweringService:
@@ -153,4 +152,4 @@ class SsmlLoweringService:
         return out, breaks
 
 
-__all__ = ["SsmlLoweringService", "SsmlPlan", "SegmentPlan"]
+__all__ = ["SegmentPlan", "SsmlLoweringService", "SsmlPlan"]

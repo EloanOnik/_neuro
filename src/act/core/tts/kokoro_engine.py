@@ -1,12 +1,11 @@
-import asyncio
+from collections.abc import AsyncIterator
 from pathlib import Path
-from typing import AsyncIterator
 
 import numpy as np
 from kokoro_onnx import Kokoro
+from loguru import logger
 
 from act.core.tts.base import TTSCapabilities
-from loguru import logger
 
 
 class KokoroEngine:

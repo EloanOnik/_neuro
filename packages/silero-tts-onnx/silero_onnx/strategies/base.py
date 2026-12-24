@@ -112,4 +112,4 @@ class AbstractTTSStrategy(ABC):
 #: Historical name kept for callers that imported the ABC directly.
 TTSStrategy = AbstractTTSStrategy
 
-__all__ = ["AbstractTTSStrategy", "TTSStrategy", "SAMPLE_RATE"]
+__all__ = ["SAMPLE_RATE", "AbstractTTSStrategy", "TTSStrategy"]

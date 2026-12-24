@@ -1,7 +1,7 @@
 import asyncio
 import re
+from collections.abc import AsyncIterator
 from pathlib import Path
-from typing import AsyncIterator
 
 import numpy as np
 from loguru import logger
@@ -9,7 +9,6 @@ from num2words import num2words
 from silero_onnx import SileroTTS
 
 from act.core.tts.base import TTSCapabilities
-
 
 # нет флага «идёт загрузка». Два параллельных load() создадут две модели (гонка)
 

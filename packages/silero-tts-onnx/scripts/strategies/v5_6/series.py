@@ -15,8 +15,8 @@ PositionalEncoding, ExportLayerNorm, SlowMHA inside FFTBlock): measured
 layer flags and dims are identical to v5 (conv (64,64,9), attn (192,64)
 2 heads, pe (5000,1,64)), only the type/focus adds are new.
 """
-import sys
 import os
+import sys
 
 import torch
 

@@ -24,7 +24,7 @@ for _p in (V5_DIR, STRATEGIES_DIR, SCRIPTS_DIR, ROOT):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-from base import AbstractExportPipeline  # noqa: E402
+from base import AbstractExportPipeline
 
 STEPS = ["export_acoustic.py", "export_vocoder.py", "export_istft.py",
          "export_stress.py", "export_ngram.py"]

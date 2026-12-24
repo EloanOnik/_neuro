@@ -10,18 +10,18 @@
 # ]
 # ///
 
-from collections import deque
 import os
 import queue
 import threading
+from collections import deque
 
 os.environ["HF_HUB_DISABLE_SYMLINKS_WARNING"] = "1"
 
 import numpy as np
 import onnx_asr
+import sounddevice as sd
 from scipy.signal import resample_poly
 from silero_vad import VADIterator, load_silero_vad
-import sounddevice as sd
 
 MIC_INDEX = 19  # 19 = встроенный микрофон WASAPI (48 кГц, 2 канала)
 NATIVE_RATE = 48000

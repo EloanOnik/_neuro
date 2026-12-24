@@ -29,8 +29,16 @@ for _p in (os.path.dirname(os.path.dirname(_HERE)), _HERE):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 del _HERE, _p
-from _common import (DEFAULT_OUT_DIR, Logger, begin, check_and_gate,
-                     collapse_call, finish, seed_all, stochastic_probe)
+from _common import (
+    DEFAULT_OUT_DIR,
+    Logger,
+    begin,
+    check_and_gate,
+    collapse_call,
+    finish,
+    seed_all,
+    stochastic_probe,
+)
 
 
 def main():

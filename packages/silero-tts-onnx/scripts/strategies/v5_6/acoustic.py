@@ -24,11 +24,10 @@ for _p in (THIS_DIR, V5_DIR, SCRIPTS_DIR):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-import torch  # noqa: E402
-
-from decoder import HourGlassDecoder  # noqa: E402
-from encoder import Encoder  # noqa: E402
-from predictors import LengthRegulator  # noqa: E402
+import torch
+from decoder import HourGlassDecoder
+from encoder import Encoder
+from predictors import LengthRegulator
 
 
 # Shared duration post-processing. Kept as module functions (not static

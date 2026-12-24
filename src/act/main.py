@@ -3,8 +3,8 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
+from act.core.setup_loguru import logger, setup_loguru
 from act.pipeline.stream_loop import StreamLoop
-from act.core.setup_loguru import setup_loguru, logger
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 

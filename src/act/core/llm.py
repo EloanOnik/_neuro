@@ -6,7 +6,6 @@ import os
 import httpx
 from loguru import logger
 
-
 # Удалить лишний код, который не используется
 
 
@@ -19,6 +18,7 @@ class LLMClient:
         url: str | None = None, # http://localhost:11434/api/chat
         timeout: float = 180.0,
         keep_alive: str = "30m",
+        proxy: str | None = None,
     ):
         self.model = model
         # Берём из аргумента, иначе из env, иначе localhost
@@ -27,6 +27,8 @@ class LLMClient:
         self.url = f"{base}/api/chat"
         self.timeout = timeout
         self.keep_alive = keep_alive
+        # Прокси только для запросов к LLM; localhost-сервисы (Redis, аватар) идут напрямую
+        self.proxy = (proxy or os.getenv("OLLAMA_PROXY") or "").strip() or None
         self._client: httpx.AsyncClient | None = None
         self._stream_client: httpx.AsyncClient | None = None
         self.lock = asyncio.Lock()
@@ -44,7 +46,9 @@ class LLMClient:
 
         async with self.lock:
             if self._stream_client is None:
-                self._stream_client = httpx.AsyncClient(timeout=self.timeout)
+                self._stream_client = httpx.AsyncClient(
+                    timeout=self.timeout, proxy=self.proxy
+                )
             return self._stream_client
 
 

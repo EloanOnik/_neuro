@@ -16,8 +16,8 @@ if ROOT not in sys.path:
 
 assert "torch" not in sys.modules, "test process imported torch before package!"
 
-from silero_onnx.strategies.v5_6 import emphasis as E  # noqa: E402
-from silero_onnx.frontend import load_symbol_table, tokenize  # noqa: E402
+from silero_onnx.frontend import load_symbol_table, tokenize
+from silero_onnx.strategies.v5_6 import emphasis as E
 
 
 def test_classify_taxonomy():

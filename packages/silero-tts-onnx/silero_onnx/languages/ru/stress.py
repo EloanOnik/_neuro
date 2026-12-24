@@ -46,4 +46,4 @@ class OnnxStressProvider:
         return self._stress(text)
 
 
-__all__ = ["get_accentor", "apply_stress", "OnnxStressProvider"]
+__all__ = ["OnnxStressProvider", "apply_stress", "get_accentor"]

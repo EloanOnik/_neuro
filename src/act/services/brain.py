@@ -1,7 +1,7 @@
 # src/act/services/brain.py
 import asyncio
-import time
 import re
+import time
 from contextlib import aclosing
 from pathlib import Path
 
@@ -10,8 +10,8 @@ from loguru import logger
 
 from act.core.context import ChatContext
 from act.core.llm import LLMClient
+from act.core.tools import registry
 from act.services.tts_player import TTSPlayer
-from act.core.tools import registry, executor
 
 # src/act/services/brain.py -> parents[0]=services, [1]=act, [2]=src, [3]=корень проекта
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
@@ -124,7 +124,7 @@ class Brain:
                     self.llm_client.stop_stream_client(),
                     timeout=12.0,
                 )
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 logger.error("Brain.stop: выгрузка модели не уложилась в 12 секунд")
             except Exception:
                 logger.exception("Brain.stop: ошибка при выгрузке модели")

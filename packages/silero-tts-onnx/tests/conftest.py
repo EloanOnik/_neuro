@@ -33,7 +33,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
-from silero_onnx import env  # noqa: E402
+from silero_onnx import env
 
 #: marker -> representative file that proves this model set is usable
 SET_FILES = {

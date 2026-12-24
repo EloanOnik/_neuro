@@ -1,5 +1,4 @@
 """SlowMHA: exact slow-path port (shared)."""
-from typing import Optional
 
 import torch
 
@@ -24,9 +23,9 @@ class SlowMHA(torch.nn.Module):
         self.out_proj = torch.nn.Linear(embed_dim, embed_dim, bias=True)
 
     def forward(self, query: torch.Tensor, key: torch.Tensor, value: torch.Tensor,
-                key_padding_mask: Optional[torch.Tensor] = None,
+                key_padding_mask: torch.Tensor | None = None,
                 need_weights: bool = True,
-                attn_mask: Optional[torch.Tensor] = None,
+                attn_mask: torch.Tensor | None = None,
                 average_attn_weights: bool = True):
         # batch_first=True: I/O is (B,T,E); transpose to (T,B,E) for the core
         # (archived source, activation module lines 284-289 and 331-333).

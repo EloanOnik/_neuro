@@ -30,10 +30,16 @@ if _V5_DIR not in sys.path:
     sys.path.insert(0, _V5_DIR)
 del _V5_DIR
 
-from _common import (DEFAULT_OUT_DIR, Logger, begin, finish, fixtures_dir,
-                     package_data_path, write_speakers_json,
-                     write_symbols_json)
-
+from _common import (
+    DEFAULT_OUT_DIR,
+    Logger,
+    begin,
+    finish,
+    fixtures_dir,
+    package_data_path,
+    write_speakers_json,
+    write_symbols_json,
+)
 
 # Fixed sentence pool: must yield >= 7 neural (non-regex) homograph
 # windows through OnnxStress tagging. Order is load-bearing for byte
@@ -62,7 +68,6 @@ N_WINDOWS = 7
 def make_stress(log):
     """Tokenize real sentences, collect the first 7 neural homo windows."""
     import numpy as np
-
     from silero_onnx.homograph_solver import OnnxStress
 
     # NOTE: no seed_all() here — it imports torch, and importing
@@ -104,7 +109,6 @@ def make_stress(log):
 def make_spec(log):
     """Real spectrum via clean acoustic + torch vocoder (fixed text)."""
     import torch
-
     from build_acoustic import build_acoustic
 
     torch._C._jit_set_profiling_mode(False)

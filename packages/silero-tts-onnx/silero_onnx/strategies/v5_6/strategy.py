@@ -10,11 +10,11 @@ from collections import namedtuple
 
 import numpy as np
 
+from ...common.ssml_lowering import SsmlLoweringService
 from ...frontend import normalize
 from ..base import AbstractTTSStrategy
 from ..common.breaks import PauseService
 from ..common.feeds import zero_focus_mask
-from ...common.ssml_lowering import SsmlLoweringService
 from . import emphasis as E
 
 Feeds_V56 = namedtuple("Feeds_V56", ("sequence", "speaker_ids", "type_ids",
@@ -198,4 +198,4 @@ class Strategy_V56(AbstractTTSStrategy):
 #: Historical class name (v5_6 spelling used by older imports/tests).
 Strategy_V5_6 = Strategy_V56
 
-__all__ = ["Strategy_V56", "Strategy_V5_6", "Feeds_V56", "V56Feeds"]
+__all__ = ["Feeds_V56", "Strategy_V5_6", "Strategy_V56", "V56Feeds"]

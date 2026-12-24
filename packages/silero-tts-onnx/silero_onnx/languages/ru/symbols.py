@@ -23,5 +23,10 @@ def load_speaker_map(data_dir=DATA_DIR):
     return {k: v["id"][0] for k, v in d.items()}
 
 
-__all__ = ["DATA_DIR", "load_symbol_table", "load_speaker_map",
-           "tokenize", "add_sos_eos"]
+__all__ = [
+    "DATA_DIR",
+    "add_sos_eos",
+    "load_speaker_map",
+    "load_symbol_table",
+    "tokenize",
+]

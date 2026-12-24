@@ -52,8 +52,7 @@ def _ensure_tokdir():
     ordered = sorted(vocab.items(), key=lambda kv: kv[1])
     assert [i for _, i in ordered] == list(range(len(ordered))), "vocab ids must be dense"
     with open(os.path.join(tokdir, "vocab.txt"), "w", encoding="utf-8") as f:
-        for tok, _ in ordered:
-            f.write(tok + "\n")
+        f.writelines(tok + "\n" for tok, _ in ordered)
     with open(os.path.join(tokdir, "added_tokens.json"), "w", encoding="utf-8") as f:
         json.dump({}, f)
     with open(marker, "w", encoding="utf-8") as f:

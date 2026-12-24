@@ -83,14 +83,21 @@ for _p in (ROOT, SCRIPTS_DIR, STRATEGIES_DIR, V5_DIR, THIS_DIR):
         sys.path.remove(_p)
     sys.path.insert(0, _p)
 
-from _common import (DEFAULT_OUT_DIR, Logger, begin, check_and_gate,
-                     collapse_call, finish, inline_external_data,
-                     package_data_path, seed_all, stochastic_probe,
-                     write_speakers_json)
-from base import AbstractExportPipeline  # noqa: E402
+from _common import (
+    DEFAULT_OUT_DIR,
+    Logger,
+    begin,
+    collapse_call,
+    finish,
+    inline_external_data,
+    package_data_path,
+    seed_all,
+    stochastic_probe,
+    write_speakers_json,
+)
+from base import AbstractExportPipeline
+from build import transplant_predictors, transplant_tacotron, transplant_vocoder
 from silero_onnx.versions import MODEL_SETS  # torch-free: safe in build env
-
-from build import build_acoustic56, build_main, transplant_predictors, transplant_tacotron, transplant_vocoder
 
 MODEL_TAG = "v5_6_ru"
 HUB_SPEAKER = "v5_6_ru"
@@ -227,7 +234,6 @@ def _pitch_reference(jm, feeds):
     the scripted in-graph predictor). Torch's own update_pitch_coef is the
     reference for both the L0/L1 gates and the captured torch audio.
     """
-    import torch
 
     coef = feeds["pitch_coefs"][0].unsqueeze(0).clone()
     return jm.update_pitch_coef(feeds["gt_pitch"].clone(), coef,
@@ -623,7 +629,6 @@ def parity_vocoder(jm, out_dir, log, captured):
 
 def parity_l2(jm, sess_acoustic, log):
     """L2 stochastic robustness through the SAME acoustic session."""
-    import numpy as np
     import torch
 
     seed_all()

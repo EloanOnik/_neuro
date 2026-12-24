@@ -25,10 +25,12 @@ if ROOT not in sys.path:
 
 assert "torch" not in sys.modules, "test process imported torch before package!"
 
-from silero_onnx import env  # noqa: E402
+from silero_onnx import (
+    SileroTTS,
+    env,
+)
+from silero_onnx import frontend as F
 
-from silero_onnx import SileroTTS  # noqa: E402
-from silero_onnx import frontend as F  # noqa: E402
 
 def _default_models():
     """Model dir: SILERO_ONNX_MODELS override, else the local build

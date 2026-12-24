@@ -2,6 +2,7 @@ import asyncio
 import inspect
 from collections.abc import Awaitable, Callable
 from contextlib import aclosing
+
 from loguru import logger
 
 from act.core.audio.output import AudioOutput
@@ -34,12 +35,16 @@ class TTSPlayer:
         self._maxsize = maxsize
         self._lock = asyncio.Lock()
 
-    def _emit(self, callback: SubtitleCallback | None, text: str) -> None:
+    def _emit(
+        self,
+        callback: SubtitleCallback | ClearCallback | None,
+        text: str | None = None,
+    ) -> None:
         """Вызывает коллбэк субтитров без блокировки цикла воспроизведения."""
         if callback is None:
             return
         try:
-            res = callback(text)
+            res = callback() if text is None else callback(text)
             if inspect.isawaitable(res):
                 task = asyncio.create_task(res)
                 self._bg_tasks.add(task)

@@ -1,6 +1,5 @@
 """TextPipeline: ordered composition of normalization/stress/tokenize stages."""
-from .stages import (AbbrevStage, NormalizeStage, NumberStage, StressStage,
-                     TokenizeStage)
+from .stages import AbbrevStage, NormalizeStage, NumberStage, StressStage, TokenizeStage
 
 
 class TextPipeline:

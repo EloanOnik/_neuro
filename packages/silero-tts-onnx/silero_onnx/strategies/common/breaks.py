@@ -58,5 +58,9 @@ def apply_fx_pauses(mel, dur, breaks, sil_value):
     return BreakProcessor(sil_value).apply(mel, dur, breaks)
 
 
-__all__ = ["BreakProcessor", "PauseService", "synthesize_with_breaks",
-           "apply_fx_pauses"]
+__all__ = [
+    "BreakProcessor",
+    "PauseService",
+    "apply_fx_pauses",
+    "synthesize_with_breaks",
+]

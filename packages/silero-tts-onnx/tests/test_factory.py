@@ -10,12 +10,11 @@ if ROOT not in sys.path:
 
 assert "torch" not in sys.modules, "test process imported torch before package!"
 
-from silero_onnx import env  # noqa: E402
-
-from silero_onnx.strategies import _STRATEGIES, create_strategy  # noqa: E402
-from silero_onnx.strategies.v5 import Strategy_V5  # noqa: E402
-from silero_onnx.strategies.v5_6 import Strategy_V5_6  # noqa: E402
-from silero_onnx.versions import DEFAULT_VERSION, VERSIONS  # noqa: E402
+from silero_onnx import env
+from silero_onnx.strategies import _STRATEGIES, create_strategy
+from silero_onnx.strategies.v5 import Strategy_V5
+from silero_onnx.strategies.v5_6 import Strategy_V5_6
+from silero_onnx.versions import DEFAULT_VERSION, VERSIONS
 
 
 def test_registry_covers_versions():
@@ -43,7 +42,7 @@ class _Frontend:
         return load_symbol_table()[1]
 
     def text_to_ids(self, text):
-        from silero_onnx.frontend import (add_sos_eos, normalize, tokenize)
+        from silero_onnx.frontend import add_sos_eos, normalize, tokenize
         t = normalize(text)
         table = self.symbol_to_id
         return add_sos_eos(tokenize(t, table, errors="filter"), table), t

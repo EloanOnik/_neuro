@@ -15,7 +15,7 @@ for _p in (THIS_DIR, STRATEGIES_DIR, SCRIPTS_DIR):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-from acoustic import AcousticClean  # noqa: E402
-from build_acoustic import build_acoustic  # noqa: E402
+from acoustic import AcousticClean
+from build_acoustic import build_acoustic
 
 __all__ = ["AcousticClean", "build_acoustic"]

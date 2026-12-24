@@ -9,12 +9,10 @@ style input of the original is dead (never used in body) and omitted.
 use_linear/pitch_pred branches are False in all inspected layers;
 other variants (if any) will be ported separately when reached.
 """
-from typing import Optional
 
 import torch
-
-from slowmha import SlowMHA
 from layernorm import ExportLayerNorm
+from slowmha import SlowMHA
 
 
 class FFTBlock(torch.nn.Module):
@@ -29,7 +27,7 @@ class FFTBlock(torch.nn.Module):
         self.norm2 = ExportLayerNorm(d_model)
 
     def forward(self, src: torch.Tensor,
-                mask: Optional[torch.Tensor] = None) -> torch.Tensor:
+                mask: torch.Tensor | None = None) -> torch.Tensor:
         a, _w = self.attn(src, src, src, mask, True, None, True)
         h = self.norm1(src + self.drop1(a))
         t0 = h.transpose(1, 2)

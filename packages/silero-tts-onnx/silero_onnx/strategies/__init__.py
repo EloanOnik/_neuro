@@ -7,11 +7,18 @@ sessions and passes them in (dependency injection).
 from ..versions import DEFAULT_VERSION
 from .base import AbstractTTSStrategy, TTSStrategy
 from .v5 import Strategy_V5
-from .v5_6 import Strategy_V56, Strategy_V5_6
+from .v5_6 import Strategy_V5_6, Strategy_V56
 
-__all__ = ["AbstractTTSStrategy", "TTSStrategy", "Strategy_V5",
-           "Strategy_V56", "Strategy_V5_6", "StrategyFactory",
-           "create_strategy", "SileroTTS"]
+__all__ = [
+    "AbstractTTSStrategy",
+    "SileroTTS",
+    "StrategyFactory",
+    "Strategy_V5",
+    "Strategy_V5_6",
+    "Strategy_V56",
+    "TTSStrategy",
+    "create_strategy",
+]
 
 
 class StrategyFactory:

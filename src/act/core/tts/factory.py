@@ -1,6 +1,6 @@
+from act.core.setup_loguru import logger
 from act.core.tts.config import TTSConfig
 from act.core.tts.registry import create_engine
-from act.core.setup_loguru import logger
 
 
 def build_engine(cfg: TTSConfig):

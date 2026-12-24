@@ -1,5 +1,6 @@
 """Language registry: add a language without touching existing code."""
-from typing import Callable, Dict, List
+import builtins
+from collections.abc import Callable
 
 from .base import AbstractLanguage
 
@@ -12,7 +13,7 @@ class LanguageRegistry:
     construct a language instance on demand.
     """
 
-    _factories: Dict[str, Callable[..., AbstractLanguage]] = {}
+    _factories: dict[str, Callable[..., AbstractLanguage]] = {}
 
     @classmethod
     def register(cls, language_id: str = None, factory: Callable = None):
@@ -49,7 +50,7 @@ class LanguageRegistry:
         return cls._factories[language_id](**kwargs)
 
     @classmethod
-    def list(cls) -> List[str]:
+    def list(cls) -> builtins.list[str]:
         return sorted(cls._factories)
 
     @classmethod

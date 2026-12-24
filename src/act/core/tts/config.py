@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 from pathlib import Path
+
 import yaml
 
 
@@ -11,7 +12,7 @@ class TTSConfig:
     audio: dict
 
     @classmethod
-    def load(cls, path: Path) -> "TTSConfig":
+    def load(cls, path: Path) -> TTSConfig:
         with path.open(encoding="utf-8") as f:
             data = yaml.safe_load(f)["tts"]
         if not data.get("engine"):

@@ -11,10 +11,8 @@ AvgPoolDownsample, LinearUpsample, pad_to_multiple exactly:
 Masks: decoder is always called with (None, None); tensor-mask branches
 are ported for structure but bake to the None path at trace.
 """
-from typing import Optional
 
 import torch
-
 from encoder import PositionalEncoding
 from fftblock import FFTBlock
 from layernorm import ExportLayerNorm
@@ -72,7 +70,7 @@ class HourGlassDecoder(torch.nn.Module):
         self.norm = ExportLayerNorm(d_model)
 
     def forward(self, x: torch.Tensor,
-                mask: Optional[torch.Tensor] = None) -> torch.Tensor:
+                mask: torch.Tensor | None = None) -> torch.Tensor:
         L = x.size(1)
         h = self.pos(x.transpose(0, 1)).transpose(0, 1)
         h = self.pre(h, mask)

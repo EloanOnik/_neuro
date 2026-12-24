@@ -1,11 +1,11 @@
 """Registry of model versions (open for extension, closed for editing)."""
-from typing import Dict, List
+import builtins
 
 
 class ModelRegistry:
     """Version-id -> AbstractModelVersion instance registry."""
 
-    _versions: Dict[str, object] = {}
+    _versions: dict[str, object] = {}
 
     @classmethod
     def register(cls, version) -> None:
@@ -27,7 +27,7 @@ class ModelRegistry:
         return cls._versions[version_id]
 
     @classmethod
-    def list(cls) -> List[str]:
+    def list(cls) -> builtins.list[str]:
         return sorted(cls._versions)
 
     @classmethod

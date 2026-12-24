@@ -1,6 +1,7 @@
 """Исполнитель действий. Пока — print-заглушка."""
 
 from loguru import logger
+
 from act.adapters.avatar_ws import AvatarClient
 
 

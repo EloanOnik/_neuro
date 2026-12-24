@@ -15,22 +15,35 @@ if ROOT not in sys.path:
 
 assert "torch" not in sys.modules, "test process imported torch before package!"
 
-from silero_onnx.engine import EngineFactory  # noqa: E402
-from silero_onnx.frontend import (AbstractTextFrontend, FrontendRegistry,  # noqa: E402
-                                  TextFrontend, TextFrontend_Ru, add_sos_eos,
-                                  load_symbol_table, tokenize)
-from silero_onnx.languages import (AbstractLanguage, Language_Ru,  # noqa: E402
-                                   LanguageRegistry)
-from silero_onnx.models import (MODEL_SPECS, AbstractModelVersion,  # noqa: E402
-                                ModelRegistry, Version_V5Ru, Version_V56)
-from silero_onnx.models.spec import ModelSet, ModelSpec  # noqa: E402
-from silero_onnx.strategies import (AbstractTTSStrategy, StrategyFactory,  # noqa: E402
-                                    Strategy_V5, Strategy_V56, Strategy_V5_6)
-from silero_onnx.strategies.common import (BreakProcessor, FeedBuilder,  # noqa: E402
-                                           PauseService)
-from silero_onnx.common.ssml_lowering import (  # noqa: E402
-    SsmlLoweringService)
-from silero_onnx.strategies.v5_6 import Feeds_V56, V56Feeds  # noqa: E402
+from silero_onnx.common.ssml_lowering import SsmlLoweringService
+from silero_onnx.engine import EngineFactory
+from silero_onnx.frontend import (
+    AbstractTextFrontend,
+    FrontendRegistry,
+    TextFrontend,
+    TextFrontend_Ru,
+    add_sos_eos,
+    load_symbol_table,
+    tokenize,
+)
+from silero_onnx.languages import AbstractLanguage, Language_Ru, LanguageRegistry
+from silero_onnx.models import (
+    MODEL_SPECS,
+    AbstractModelVersion,
+    ModelRegistry,
+    Version_V5Ru,
+    Version_V56,
+)
+from silero_onnx.models.spec import ModelSet, ModelSpec
+from silero_onnx.strategies import (
+    AbstractTTSStrategy,
+    Strategy_V5,
+    Strategy_V5_6,
+    Strategy_V56,
+    StrategyFactory,
+)
+from silero_onnx.strategies.common import BreakProcessor, FeedBuilder, PauseService
+from silero_onnx.strategies.v5_6 import Feeds_V56, V56Feeds
 
 
 class _TestFrontend:
@@ -497,8 +510,7 @@ def test_frontend_emits_pitch_only_when_capability_is_enabled():
 
 def test_legacy_frontend_surface_remains_available():
     from silero_onnx import frontend as F
-    from silero_onnx.versions import (DEFAULT_VERSION, MODEL_SETS,
-                                      VERSIONS)
+    from silero_onnx.versions import DEFAULT_VERSION, MODEL_SETS, VERSIONS
 
     table = load_symbol_table()[1]
     assert F.prepare("Привет, 5", table, stress=False)

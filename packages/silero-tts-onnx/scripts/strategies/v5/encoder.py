@@ -5,10 +5,8 @@ PositionalEncoding.forward (:55-56):
   x(B,T,E) -> transpose(0,1) -> x + scale*pe[0:T] -> dropout
   -> transpose(0,1) -> 4x FFTBlock(mask, style=None) -> LayerNorm
 """
-from typing import Optional
 
 import torch
-
 from fftblock import FFTBlock
 from layernorm import ExportLayerNorm
 
@@ -37,7 +35,7 @@ class Encoder(torch.nn.Module):
         self.norm = ExportLayerNorm(d_model)
 
     def forward(self, ids: torch.Tensor,
-                mask: Optional[torch.Tensor] = None) -> torch.Tensor:
+                mask: torch.Tensor | None = None) -> torch.Tensor:
         x = self.embedding(ids)
         x = self.pos(x.transpose(0, 1)).transpose(0, 1)
         for layer in self.layers:

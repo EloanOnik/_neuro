@@ -20,12 +20,14 @@ if ROOT not in sys.path:
 
 assert "torch" not in sys.modules, "test process imported torch before package!"
 
-from silero_onnx import env  # noqa: E402
+from silero_onnx import (
+    SileroTTS,
+    env,
+)
+from silero_onnx import frontend as F
+from silero_onnx.homograph_solver import FullStress
+from silero_onnx.ngram_accentor import OnnxNgram
 
-from silero_onnx import SileroTTS  # noqa: E402
-from silero_onnx import frontend as F  # noqa: E402
-from silero_onnx.homograph_solver import FullStress  # noqa: E402
-from silero_onnx.ngram_accentor import OnnxNgram  # noqa: E402
 
 def _default_models():
     """Model dir for tests: SILERO_ONNX_MODELS override, else the local
@@ -162,8 +164,9 @@ def test_synthesize_basic():
 
 @pytest.mark.requires_models
 def test_synthesize_to_file():
-    import soundfile as sf
     import tempfile
+
+    import soundfile as sf
     with tempfile.TemporaryDirectory() as tmp:
         out = os.path.join(tmp, "out.wav")
         tts().synthesize_to_file("Замок был открыт.", out, speaker="xenia")

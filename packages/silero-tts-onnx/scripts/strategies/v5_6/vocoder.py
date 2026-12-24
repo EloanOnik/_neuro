@@ -20,10 +20,9 @@ for _p in (SCRIPTS_DIR, V5_DIR, THIS_DIR):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-import torch  # noqa: E402
-
-from istft_model import RealISTFT  # noqa: E402
-from layernorm import ExportLayerNorm  # noqa: E402
+import torch
+from istft_model import RealISTFT
+from layernorm import ExportLayerNorm
 
 
 class ConvNeXtBlock_V56(torch.nn.Module):

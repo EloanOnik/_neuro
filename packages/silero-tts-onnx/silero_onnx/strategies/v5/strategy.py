@@ -7,10 +7,10 @@ live in the injected frontend/language, all SSML lowering in the neutral
 """
 import numpy as np
 
+from ...common.ssml_lowering import SsmlLoweringService
 from ...languages.base import add_sos_eos, tokenize
 from ..base import AbstractTTSStrategy
 from ..common.breaks import PauseService
-from ...common.ssml_lowering import SsmlLoweringService
 
 
 class Strategy_V5(AbstractTTSStrategy):

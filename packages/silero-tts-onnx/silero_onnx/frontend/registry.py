@@ -1,5 +1,6 @@
 """Frontend registry: add a language frontend without editing the factory."""
-from typing import Callable, Dict, List, Optional
+import builtins
+from collections.abc import Callable
 
 from .base import AbstractTextFrontend
 
@@ -15,11 +16,11 @@ class FrontendRegistry:
     the caller supplies it as ``default``.
     """
 
-    _factories: Dict[str, Callable[..., AbstractTextFrontend]] = {}
+    _factories: dict[str, Callable[..., AbstractTextFrontend]] = {}
 
     @classmethod
-    def register(cls, frontend_id: Optional[str] = None,
-                 factory: Optional[Callable] = None):
+    def register(cls, frontend_id: str | None = None,
+                 factory: Callable | None = None):
         """Register a frontend class/factory (directly or as a decorator)."""
         if factory is None and isinstance(frontend_id, type) and \
                 issubclass(frontend_id, AbstractTextFrontend):
@@ -52,7 +53,7 @@ class FrontendRegistry:
         return factory(**kwargs)
 
     @classmethod
-    def list(cls) -> List[str]:
+    def list(cls) -> builtins.list[str]:
         return sorted(cls._factories)
 
     @classmethod

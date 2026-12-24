@@ -61,7 +61,6 @@ def main():
 
     import numpy as np
     import torch
-
     from build_acoustic import build_acoustic
     from istft_model import RealISTFT
 

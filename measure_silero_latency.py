@@ -22,7 +22,6 @@ import numpy as np
 from num2words import num2words
 from silero_onnx import SileroTTS
 
-
 # ---------- Предобработка текста (та же, что в SileroEngine) ----------
 
 def _prepare_ru_text(text: str) -> str:

@@ -1,6 +1,7 @@
 import asyncio
 import json
 import time
+
 import websockets
 
 WS_URL = "ws://127.0.0.1:55639?n=LatencyTest"

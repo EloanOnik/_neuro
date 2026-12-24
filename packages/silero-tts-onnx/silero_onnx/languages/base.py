@@ -8,10 +8,8 @@ Naming contract: language classes are ``Language_<Id>`` (e.g.
 ``Language_Ru``) — entity first, version/locale suffix after an
 underscore.
 """
-from abc import ABC, abstractmethod
-from typing import Dict, List, Tuple
-
 import re
+from abc import ABC, abstractmethod
 
 
 class AbstractLanguage(ABC):
@@ -44,16 +42,16 @@ class AbstractLanguage(ABC):
         return text
 
     @abstractmethod
-    def get_symbol_table(self) -> Tuple[List[str], Dict[str, int]]:
+    def get_symbol_table(self) -> tuple[list[str], dict[str, int]]:
         """Return (ordered symbols, symbol -> id)."""
 
     @abstractmethod
-    def get_speakers(self) -> Dict[str, int]:
+    def get_speakers(self) -> dict[str, int]:
         """Return voice name -> embedding id."""
 
-    def tokenize(self, text: str, symbol_to_id: Dict[str, int],
+    def tokenize(self, text: str, symbol_to_id: dict[str, int],
                  sos_token: str = "|", eos_token: str = "~",
-                 add_sos_eos: bool = False, errors: str = "raise") -> List[int]:
+                 add_sos_eos: bool = False, errors: str = "raise") -> list[int]:
         """Map text to symbol ids (language-independent tokenization).
 
         Kept on the language so a future language with a different
@@ -64,9 +62,9 @@ class AbstractLanguage(ABC):
                         errors=errors)
 
 
-def tokenize(text: str, symbol_to_id: Dict[str, int],
+def tokenize(text: str, symbol_to_id: dict[str, int],
              sos_token: str = "|", eos_token: str = "~",
-             add_sos_eos: bool = False, errors: str = "raise") -> List[int]:
+             add_sos_eos: bool = False, errors: str = "raise") -> list[int]:
     """Map cleaned+stressed text to symbol ids.
 
     Space is a regular symbol and is mapped (not dropped). Unknown
@@ -90,8 +88,8 @@ def tokenize(text: str, symbol_to_id: Dict[str, int],
     return ids
 
 
-def add_sos_eos(ids: List[int], symbol_to_id: Dict[str, int],
-                sos_token: str = "|", eos_token: str = "~") -> List[int]:
+def add_sos_eos(ids: list[int], symbol_to_id: dict[str, int],
+                sos_token: str = "|", eos_token: str = "~") -> list[int]:
     return [symbol_to_id[sos_token]] + list(ids) + [symbol_to_id[eos_token]]
 
 

@@ -4,7 +4,6 @@ A version knows its ONNX files, session topology, acoustic inputs and
 declared capabilities. It never imports a language, frontend or strategy.
 """
 from abc import ABC, abstractmethod
-from typing import Dict, List
 
 from .registry import ModelRegistry
 from .spec import MODEL_SPECS, ModelSpec
@@ -54,16 +53,16 @@ class AbstractModelVersion(ABC):
     def requires_gt_pitch(self) -> bool:
         return self.spec.requires_gt_pitch
 
-    def model_files(self) -> Dict[str, str]:
+    def model_files(self) -> dict[str, str]:
         return dict(self.spec.model_files)
 
-    def session_topology(self) -> List[str]:
+    def session_topology(self) -> list[str]:
         return list(self.spec.session_topology)
 
-    def acoustic_inputs(self) -> List[str]:
+    def acoustic_inputs(self) -> list[str]:
         return list(self.spec.acoustic_inputs)
 
-    def validate_model_dir(self, model_dir: str) -> List[str]:
+    def validate_model_dir(self, model_dir: str) -> list[str]:
         return self.spec.validate_model_dir(model_dir)
 
     def get_model_path(self, model_dir: str, key: str) -> str:

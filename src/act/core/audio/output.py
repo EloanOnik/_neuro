@@ -1,24 +1,23 @@
 import asyncio
-from loguru import logger
 import queue
 import threading
+from collections.abc import AsyncIterator
 from ctypes import POINTER, cast
 from math import gcd
-from typing import AsyncIterator
 
 import comtypes
 import numpy as np
 import sounddevice as sd
 from comtypes import CLSCTX_ALL
-from pycaw.pycaw import AudioUtilities, DEVICE_STATE, EDataFlow, IAudioEndpointVolume
+from loguru import logger
+from pycaw.pycaw import DEVICE_STATE, AudioUtilities, EDataFlow, IAudioEndpointVolume
 from scipy.signal import resample_poly
-
 
 
 class _AudioWriter:
     """Отдельный поток: держит OutputStream и пишет в него из очереди."""
 
-    def __init__(self, owner: "AudioOutput", device_index: int, samplerate: int, channels: int):
+    def __init__(self, owner: AudioOutput, device_index: int, samplerate: int, channels: int):
         self._queue: queue.Queue[np.ndarray | None] = queue.Queue()
         self._device = device_index
         self._samplerate = samplerate

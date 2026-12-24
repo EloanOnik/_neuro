@@ -20,14 +20,15 @@ if ROOT not in sys.path:
 
 assert "torch" not in sys.modules, "test process imported torch before package!"
 
-from silero_onnx import env  # noqa: E402
-
-from silero_onnx import SileroTTS  # noqa: E402
-from silero_onnx.ssml import (  # noqa: E402
+from silero_onnx import (
+    SileroTTS,
+    env,
+)
+from silero_onnx.ssml import (
     ms_to_frames,
     parse_ssml,
 )
-from silero_onnx.strategies.v5_6 import Strategy_V5_6  # noqa: E402
+from silero_onnx.strategies.v5_6 import Strategy_V5_6
 
 
 def _default_models():
@@ -370,6 +371,7 @@ def test_examples_ssml_inputs_parse():
     # lie); payloads are extracted from the printed examples themselves,
     # so the check cannot drift from what users see
     import re
+
     from silero_onnx.engine import examples_text
     text = re.sub(r"\033\[[0-9;]*m", "", examples_text())
     payloads = re.findall(r'--ssml "([^"]+)"', text)
@@ -461,6 +463,7 @@ def test_ssml_invalid_xml_fails():
 @pytest.mark.requires_models
 def test_cli_ssml_smoke():
     import tempfile
+
     from silero_onnx.engine import main
     with tempfile.TemporaryDirectory() as tmp:
         out = os.path.join(tmp, "s.wav")
@@ -473,6 +476,7 @@ def test_cli_ssml_smoke():
 def test_cli_invalid_ssml_clean_error():
     # CLI converts ValueError to a one-line SystemExit — no traceback
     import tempfile
+
     from silero_onnx.engine import main
     with tempfile.TemporaryDirectory() as tmp:
         out = os.path.join(tmp, "s.wav")
@@ -624,6 +628,7 @@ def test_v56_ssml_invalid_xml_fails():
 @pytest.mark.requires_v56
 def test_v56_cli_ssml_smoke():
     import tempfile
+
     from silero_onnx.engine import main
     with tempfile.TemporaryDirectory() as tmp:
         out = os.path.join(tmp, "s.wav")
@@ -635,6 +640,7 @@ def test_v56_cli_ssml_smoke():
 @pytest.mark.requires_v56
 def test_v56_cli_invalid_ssml_clean_error():
     import tempfile
+
     from silero_onnx.engine import main
     with tempfile.TemporaryDirectory() as tmp:
         out = os.path.join(tmp, "s.wav")
@@ -649,6 +655,7 @@ def test_cli_examples_runs_without_models():
     # --examples exits before SileroTTS init: no models needed
     import io
     from contextlib import redirect_stdout
+
     from silero_onnx.engine import main
     buf = io.StringIO()
     with redirect_stdout(buf):
@@ -680,6 +687,7 @@ def test_cli_examples_plain_without_tty():
     import io
     import os as _os
     from contextlib import redirect_stdout
+
     from silero_onnx.engine import examples_text
     old = _os.environ.get(env.NO_COLOR_VAR)
     _os.environ[env.NO_COLOR_VAR] = "1"
@@ -700,6 +708,7 @@ def test_cli_model_list_needs_no_models(monkeypatch):
     # SileroTTS construction attempt fails the test outright.
     import io
     from contextlib import redirect_stdout
+
     import silero_onnx.engine as _eng
 
     def _bomb(*a, **k):
@@ -718,6 +727,7 @@ def test_cli_speaker_list_needs_no_models(monkeypatch):
     # handling the flag.
     import io
     from contextlib import redirect_stdout
+
     import silero_onnx.engine as _eng
 
     def _bomb(*a, **k):

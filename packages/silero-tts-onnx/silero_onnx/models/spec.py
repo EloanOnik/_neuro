@@ -5,17 +5,16 @@
 Nothing here imports a language or a strategy.
 """
 from dataclasses import dataclass, field
-from typing import Dict, FrozenSet, List, Tuple
 
 
 @dataclass(frozen=True)
 class ModelSet:
     """The files and graph topology of one model generation."""
 
-    model_files: Dict[str, str]
-    session_topology: Tuple[str, ...]
-    acoustic_inputs: Tuple[str, ...]
-    shared_models: FrozenSet[str] = field(
+    model_files: dict[str, str]
+    session_topology: tuple[str, ...]
+    acoustic_inputs: tuple[str, ...]
+    shared_models: frozenset[str] = field(
         default_factory=lambda: frozenset({"stress", "ngram"}))
 
 
@@ -43,19 +42,19 @@ class ModelSpec:
     pause_sil_value: float = -8.0
 
     @property
-    def model_files(self) -> Dict[str, str]:
+    def model_files(self) -> dict[str, str]:
         return self.model_set.model_files
 
     @property
-    def session_topology(self) -> Tuple[str, ...]:
+    def session_topology(self) -> tuple[str, ...]:
         return self.model_set.session_topology
 
     @property
-    def acoustic_inputs(self) -> Tuple[str, ...]:
+    def acoustic_inputs(self) -> tuple[str, ...]:
         return self.model_set.acoustic_inputs
 
     @property
-    def shared_models(self) -> FrozenSet[str]:
+    def shared_models(self) -> frozenset[str]:
         return self.model_set.shared_models
 
     def get_model_path(self, model_dir: str, key: str) -> str:
@@ -64,7 +63,7 @@ class ModelSpec:
             raise KeyError(f"model '{key}' not in spec for {self.version_id}")
         return os.path.join(model_dir, self.model_files[key])
 
-    def validate_model_dir(self, model_dir: str) -> List[str]:
+    def validate_model_dir(self, model_dir: str) -> list[str]:
         import os
         return [fname for fname in self.model_files.values()
                 if not os.path.isfile(os.path.join(model_dir, fname))]
@@ -101,7 +100,7 @@ _MODEL_SET_V56 = ModelSet(
                      "gt_pitch", "pitch_coefs", "type_ids", "focus_mask"),
 )
 
-MODEL_SPECS: Dict[str, ModelSpec] = {
+MODEL_SPECS: dict[str, ModelSpec] = {
     "v5_ru": ModelSpec(
         version_id="v5_ru",
         display_name="Silero TTS v5 Russian",
@@ -153,9 +152,14 @@ def get_spec(version_id: str) -> ModelSpec:
     return MODEL_SPECS[version_id]
 
 
-def list_versions() -> List[str]:
+def list_versions() -> list[str]:
     return sorted(MODEL_SPECS)
 
 
-__all__ = ["ModelSpec", "ModelSet", "MODEL_SPECS", "get_spec",
-           "list_versions"]
+__all__ = [
+    "MODEL_SPECS",
+    "ModelSet",
+    "ModelSpec",
+    "get_spec",
+    "list_versions",
+]

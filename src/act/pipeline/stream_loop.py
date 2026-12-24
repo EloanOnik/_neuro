@@ -1,6 +1,6 @@
 import asyncio
-from pathlib import Path
 import queue
+from pathlib import Path
 
 from act.adapters.avatar_ws import AvatarClient
 from act.adapters.chat.twitch import TwitchChat

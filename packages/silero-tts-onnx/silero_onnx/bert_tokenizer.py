@@ -1,8 +1,9 @@
+import collections
+import json
 import os
 import re
-import json
-import collections
 import unicodedata
+
 
 class BasicTokenizer:   
     def __init__(self, never_split=None, tokenize_chinese_chars=True):

@@ -26,7 +26,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
-from silero_onnx.models import MODEL_SPECS  # noqa: E402
+from silero_onnx.models import MODEL_SPECS
 
 # Non-acoustic I/O specs (names AND order are the runtime contract).
 _STATIC_EXPECTED = {
@@ -219,8 +219,8 @@ def main():
         _robustness(sessions, failures)
 
     if not failures:
-        from silero_onnx import SileroTTS
         import numpy as np
+        from silero_onnx import SileroTTS
         for version, text in (("v5_ru", "Привет."),
                               ("v5_6_ru", "Привет! Меня зовут **Ксения**.")):
             tts = SileroTTS(model_dir=a.models, version=version)

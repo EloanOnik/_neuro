@@ -42,4 +42,4 @@ class Language_Ru(AbstractLanguage):
     def get_speakers(self):
         return dict(self._speakers)
 
-__all__ = ["Language_Ru", "DATA_DIR"]
+__all__ = ["DATA_DIR", "Language_Ru"]

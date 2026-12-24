@@ -35,9 +35,8 @@ if THIS_DIR in sys.path:
     sys.path.remove(THIS_DIR)
 sys.path.insert(0, THIS_DIR)
 
-import torch  # noqa: E402
-
-from acoustic import Acoustic_V56, Tacotron_V56, _cap_sos, _fx_durs  # noqa: E402
+import torch
+from acoustic import Acoustic_V56, Tacotron_V56, _cap_sos, _fx_durs
 
 
 class Main_V56(torch.nn.Module):

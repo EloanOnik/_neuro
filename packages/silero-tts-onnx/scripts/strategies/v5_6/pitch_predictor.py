@@ -9,6 +9,6 @@ for _p in (THIS_DIR, V5_DIR, SCRIPTS_DIR):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-from series import PitchPredictor_V56  # noqa: E402
+from series import PitchPredictor_V56
 
 __all__ = ["PitchPredictor_V56"]

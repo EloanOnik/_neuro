@@ -8,4 +8,4 @@ Public API is intentionally small::
 """
 from .engine import EngineFactory, SileroTTS, main
 
-__all__ = ["SileroTTS", "EngineFactory", "main"]
+__all__ = ["EngineFactory", "SileroTTS", "main"]

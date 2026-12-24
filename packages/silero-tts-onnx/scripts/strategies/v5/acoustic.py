@@ -11,10 +11,8 @@ paths skipped as in real usage) + JitMultiForward (tacotron lines 98-129):
 Conventions matching the original: in-place clamps on fresh tensors,
 symb_durs=None, durs_rate/pitch_coefs ones, sr unused here (vocoder arg).
 """
-from typing import List, Optional
 
 import torch
-
 from decoder import HourGlassDecoder
 from encoder import Encoder
 from predictors import DurPredictor, LengthRegulator, PitchPredictor

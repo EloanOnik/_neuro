@@ -17,12 +17,11 @@ for _p in (SCRIPTS_DIR, V5_DIR, THIS_DIR):
         sys.path.remove(_p)
     sys.path.insert(0, _p)
 
-import torch  # noqa: E402
 
-from acoustic import Acoustic_V56, Tacotron_V56  # noqa: E402
-from forward import Main_V56  # noqa: E402
-from series import DurPredictor_V56, PitchPredictor_V56  # noqa: E402
-from vocoder import Vocoder_V56  # noqa: E402
+from acoustic import Acoustic_V56, Tacotron_V56
+from forward import Main_V56
+from series import DurPredictor_V56, PitchPredictor_V56
+from vocoder import Vocoder_V56
 
 
 def _g(root, *names):

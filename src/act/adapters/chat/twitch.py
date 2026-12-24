@@ -6,11 +6,12 @@ import threading
 
 from loguru import logger
 
+
 class TwitchChat:
     # Настройки подключения
     HOST = "irc.chat.twitch.tv"
     PORT = 6697
-    CHAN = "#onikeloyan"  # Имя канала строчными буквами с решеткой (например, #xqc)
+    CHAN = "#OOOMkilled"  # Имя канала строчными буквами с решеткой (например, #xqc)
     NICK = "justinfan84732"   # Анонимный ник
     PASSWORD = "SCHMOOPIIE"       # Заглушка пароля
 
@@ -66,9 +67,9 @@ class TwitchChat:
         secure_sock.connect((self.host, self.port))
 
         # Отправляем учетные данные в формате IRC
-        secure_sock.send(f"PASS {self.password}\r\n".encode("utf-8"))
-        secure_sock.send(f"NICK {self.nick}\r\n".encode("utf-8"))
-        secure_sock.send(f"JOIN {self.chan}\r\n".encode("utf-8"))
+        secure_sock.send(f"PASS {self.password}\r\n".encode())
+        secure_sock.send(f"NICK {self.nick}\r\n".encode())
+        secure_sock.send(f"JOIN {self.chan}\r\n".encode())
 
         logger.info("Успешно подключились к чату {}. Ожидание сообщений...", self.chan)
 
@@ -89,7 +90,7 @@ class TwitchChat:
                 for line in lines:
                     # 1. Ответ на PING от сервера (критично, чтобы Twitch не кикнул)
                     if line.startswith("PING"):
-                        secure_sock.send("PONG :tmi.twitch.tv\r\n".encode("utf-8"))
+                        secure_sock.send("PONG :tmi.twitch.tv\r\n")
                         continue
 
                     # 2. Обработка обычных сообщений чата (PRIVMSG)

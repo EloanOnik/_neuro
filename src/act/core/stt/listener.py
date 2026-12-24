@@ -1,19 +1,18 @@
 # act/core/stt/listener.py
 import asyncio
-from collections import deque
-from collections.abc import Awaitable, Callable
 import os
 import queue
-import threading
 import re
+import threading
+from collections import deque
+from collections.abc import Awaitable, Callable
+from math import gcd
 
-from loguru import logger
 import numpy as np
 import onnx_asr
-from scipy.signal import resample_poly
-from silero_vad import VADIterator, load_silero_vad
 import sounddevice as sd
-
+from loguru import logger
+from scipy.signal import resample_poly
 
 os.environ["HF_HUB_DISABLE_SYMLINKS_WARNING"] = "1"
 
@@ -31,7 +30,7 @@ class STTListener:
     def __init__(
         self,
         on_prompt: PromptCallback,
-        mic_index: int = 19,  # 19 = встроенный микрофон WASAPI (48 кГц, 2 канала)
+        mic_index: int | None = None,  # None = автопоиск WASAPI-микрофона
         native_rate: int = 48000,
         channels: int = 2,
     ):
@@ -48,9 +47,57 @@ class STTListener:
         self._loop: asyncio.AbstractEventLoop | None = None
         self._stream: sd.InputStream | None = None
 
+    def _resolve_mic(self) -> int:
+        """Находит входной микрофон, если mic_index не задан или указывает на выход."""
+        devices = sd.query_devices()
+        if self.mic_index is not None:
+            try:
+                dev = devices[self.mic_index]
+                if dev["max_input_channels"] > 0:
+                    self.channels = min(self.channels, int(dev["max_input_channels"]))
+                    return self.mic_index
+            except (IndexError, TypeError):
+                pass
+            logger.warning(
+                "STTListener: устройство {} не является входом, ищу микрофон",
+                self.mic_index,
+            )
+
+        best: int | None = None
+        default_input = sd.default.device[0]
+        if isinstance(default_input, int) and default_input >= 0:
+            try:
+                if devices[default_input]["max_input_channels"] > 0:
+                    best = default_input
+            except (IndexError, TypeError):
+                pass
+        if best is None:
+            for i, dev in enumerate(devices):
+                if dev["max_input_channels"] > 0:
+                    best = i
+                    break
+        if best is None:
+            raise RuntimeError("STTListener: не найден входной аудиомикрофон")
+
+        self.mic_index = best
+        dev = devices[best]
+        self.channels = min(self.channels, int(dev["max_input_channels"]))
+        self.native_rate = int(dev["default_samplerate"])
+        logger.info(
+            "STTListener: выбран микрофон ID {} ({} Hz, {} ch)",
+            best,
+            self.native_rate,
+            self.channels,
+        )
+        return best
+
     def start(self, loop: asyncio.AbstractEventLoop) -> None:
         self._loop = loop
         self._running = True
+
+        # Импорт отложен: silero_vad тянет torch, а vendored silero_onnx
+        # запрещает импорт torch до своей инициализации (assert в env.py).
+        from silero_vad import VADIterator, load_silero_vad
 
         logger.info("STTListener: загрузка Silero VAD и GigaAM-v3...")
         self.vad_model = load_silero_vad(onnx=True)
@@ -58,6 +105,8 @@ class STTListener:
             self.vad_model, threshold=0.55, min_silence_duration_ms=700
         )
         self.stt_model = onnx_asr.load_model("gigaam-v3-e2e-rnnt")
+
+        mic_index = self._resolve_mic()
 
         threading.Thread(
             target=self._vad_worker, daemon=True, name="STT-VAD"
@@ -70,7 +119,7 @@ class STTListener:
             512 * (self.native_rate / self.target_rate)
         )  # 1536 для 48 кГц
         self._stream = sd.InputStream(
-            device=self.mic_index,
+            device=mic_index,
             samplerate=self.native_rate,
             channels=self.channels,
             dtype="float32",
@@ -130,16 +179,16 @@ class STTListener:
                 pre_buffer.clear()
                 continue
 
+            mono = indata.mean(axis=1) if indata.ndim > 1 else indata
             if self.native_rate != self.target_rate:
-                mono = indata.mean(axis=1) if indata.ndim > 1 else indata[:, 0]
-                down = self.native_rate // self.target_rate
-                audio_16k = resample_poly(mono, up=1, down=down).astype(
-                    np.float32
-                )
-            else:
-                audio_16k = (
-                    indata[:, 0] if indata.ndim > 1 else indata
+                g = gcd(self.native_rate, self.target_rate)
+                audio_16k = resample_poly(
+                    mono,
+                    up=self.target_rate // g,
+                    down=self.native_rate // g,
                 ).astype(np.float32)
+            else:
+                audio_16k = mono.astype(np.float32)
 
             speech_dict = self.vad_iterator(audio_16k, return_seconds=False)
 

@@ -13,6 +13,6 @@ for _p in (THIS_DIR, STRATEGIES_DIR, SCRIPTS_DIR):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-from export_stress import main as export_stress  # noqa: E402
+from export_stress import main as export_stress
 
 __all__ = ["export_stress"]

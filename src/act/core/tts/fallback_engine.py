@@ -1,8 +1,9 @@
-from typing import AsyncIterator
+from collections.abc import AsyncIterator
+
 import numpy as np
 from loguru import logger
 
-from act.core.tts.base import TTSEngine, TTSCapabilities
+from act.core.tts.base import TTSCapabilities, TTSEngine
 
 
 class FallbackEngine:

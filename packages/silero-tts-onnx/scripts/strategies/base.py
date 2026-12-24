@@ -22,7 +22,7 @@ for _p in (THIS_DIR, SCRIPTS_DIR, ROOT):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-from silero_onnx.versions import MODEL_SETS  # noqa: E402  (torch-free)
+from silero_onnx.versions import MODEL_SETS
 
 
 class AbstractExportPipeline(ABC):

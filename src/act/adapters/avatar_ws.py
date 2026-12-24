@@ -8,7 +8,7 @@ from loguru import logger
 
 
 class AvatarClient:
-    def __init__(self, url: str = "ws://127.0.0.1:55402?n=LatencyTest"):
+    def __init__(self, url: str = "ws://127.0.0.1:55858?n=LatencyTest"):
         self._url = url
         self._ws = None
         self._lock = asyncio.Lock()

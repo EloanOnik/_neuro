@@ -14,6 +14,6 @@ for _p in (THIS_DIR, STRATEGIES_DIR, SCRIPTS_DIR):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-from export_vocoder import main as export_vocoder  # noqa: E402
+from export_vocoder import main as export_vocoder
 
 __all__ = ["export_vocoder"]

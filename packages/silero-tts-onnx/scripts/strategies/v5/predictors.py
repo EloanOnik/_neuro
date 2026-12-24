@@ -9,10 +9,8 @@ forward_layers.py LengthRegulator (:29-34).
 - LengthRegulator has NO weights; it mutates dur in place exactly like
   the original (index_put_ clamp) — callers rely on post-call values.
 """
-from typing import Optional
 
 import torch
-
 from encoder import PositionalEncoding
 from fftblock import FFTBlock
 from layernorm import ExportLayerNorm
@@ -42,9 +40,9 @@ class SeriesPredictor(torch.nn.Module):
         return self.norm(h)
 
     def forward(self, x: torch.Tensor, speaker_ids: torch.Tensor,
-                mask: Optional[torch.Tensor],
+                mask: torch.Tensor | None,
                 alpha: float,
-                coef_speakers: Optional[torch.Tensor] = None) -> torch.Tensor:
+                coef_speakers: torch.Tensor | None = None) -> torch.Tensor:
         e = self.embedding(x)                      # (B,T,E)
         t = e.size(1)
         if coef_speakers is None:

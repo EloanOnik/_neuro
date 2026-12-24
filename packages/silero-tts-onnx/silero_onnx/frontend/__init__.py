@@ -7,14 +7,12 @@ from ..languages.base import add_sos_eos, collapse_whitespace, tokenize
 from ..languages.ru.abbreviations import ABBR, expand_abbreviations
 from ..languages.ru.numbers import expand_numbers
 from ..languages.ru.stress import apply_stress, get_accentor
-from ..languages.ru.symbols import (DATA_DIR, load_speaker_map,
-                                    load_symbol_table)
+from ..languages.ru.symbols import DATA_DIR, load_speaker_map, load_symbol_table
 from .base import AbstractTextFrontend
 from .pipeline import TextPipeline
 from .registry import FrontendRegistry
 from .ru import TextFrontend, TextFrontend_Ru, TorchFreeFrontend
-from .stages import (AbbrevStage, NormalizeStage, NumberStage, StressStage,
-                     TokenizeStage)
+from .stages import AbbrevStage, NormalizeStage, NumberStage, StressStage, TokenizeStage
 
 FrontendRegistry.register(TextFrontend_Ru)
 
@@ -34,10 +32,27 @@ def prepare(text: str, symbol_to_id, stress=True):
 
 
 __all__ = [
-    "DATA_DIR", "AbstractTextFrontend", "TextFrontend", "TextFrontend_Ru",
-    "TorchFreeFrontend", "TextPipeline", "FrontendRegistry", "NormalizeStage",
-    "AbbrevStage", "NumberStage", "StressStage", "TokenizeStage", "normalize",
-    "prepare", "expand_abbreviations", "expand_numbers", "apply_stress",
-    "get_accentor", "load_symbol_table", "load_speaker_map", "tokenize",
-    "add_sos_eos", "ABBR",
+    "ABBR",
+    "DATA_DIR",
+    "AbbrevStage",
+    "AbstractTextFrontend",
+    "FrontendRegistry",
+    "NormalizeStage",
+    "NumberStage",
+    "StressStage",
+    "TextFrontend",
+    "TextFrontend_Ru",
+    "TextPipeline",
+    "TokenizeStage",
+    "TorchFreeFrontend",
+    "add_sos_eos",
+    "apply_stress",
+    "expand_abbreviations",
+    "expand_numbers",
+    "get_accentor",
+    "load_speaker_map",
+    "load_symbol_table",
+    "normalize",
+    "prepare",
+    "tokenize",
 ]

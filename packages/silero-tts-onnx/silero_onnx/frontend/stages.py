@@ -3,7 +3,7 @@
 The stages are deliberately small and language-agnostic; all language
 knowledge comes from the injected ``AbstractLanguage``.
 """
-from ..languages.base import add_sos_eos, collapse_whitespace, tokenize
+from ..languages.base import add_sos_eos, collapse_whitespace
 
 
 class NormalizeStage:
@@ -65,5 +65,10 @@ class TokenizeStage:
         return add_sos_eos(ids, symbol_to_id, self._sos, self._eos)
 
 
-__all__ = ["NormalizeStage", "AbbrevStage", "NumberStage", "StressStage",
-           "TokenizeStage"]
+__all__ = [
+    "AbbrevStage",
+    "NormalizeStage",
+    "NumberStage",
+    "StressStage",
+    "TokenizeStage",
+]
