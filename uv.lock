@@ -29,7 +29,6 @@ dependencies = [
     { name = "redis" },
     { name = "scipy" },
     { name = "silero-onnx-tts" },
-    { name = "silero-vad" },
     { name = "sounddevice" },
     { name = "websockets" },
 ]
@@ -52,7 +51,6 @@ requires-dist = [
     { name = "redis", specifier = ">=8.2.0" },
     { name = "scipy", specifier = "==1.18.1" },
     { name = "silero-onnx-tts", editable = "packages/silero-tts-onnx" },
-    { name = "silero-vad", specifier = ">=6.3" },
     { name = "sounddevice", specifier = "==0.5.6" },
     { name = "websockets", specifier = ">=17.4" },
 ]
@@ -2179,19 +2177,6 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/ad/a5/86479d5536dc261416edf36fe20a70529f5e52a4cff3d4fbf9c85fc9d71e/silero_stress-1.5.tar.gz", hash = "sha256:c65082b57dde8e0597892dea0a8722f78cac60eac56dce967de0e418aa2a987f", size = 38686137, upload-time = "2026-09-15T11:23:31.393Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/d4/ca/e5af7cf4f85a1422824463ab885880f00ab39e0fe9589342eadfc98862de/silero_stress-1.5-py3-none-any.whl", hash = "sha256:408e333e67ebb407be656f32e8d5c46ad811c2598ebdbaed0e627ee980579e4a", size = 38701152, upload-time = "2026-09-15T11:23:28.286Z" },
-]
-
-[[package]]
-name = "silero-vad"
-version = "6.3"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "packaging" },
-    { name = "torch" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/f0/05/a31b79c4a1e4939cb9212b59bb366b1d53715eb0f838163399db6cabc0e3/silero_vad-6.3.tar.gz", hash = "sha256:5f865b6e0dc352a2b8f49626bb5cb58c356d4d17e2dd3557c7c1b285af699a83", size = 25129741, upload-time = "2026-11-23T09:19:48.928Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/45/e4/5b8e7edbd7dd64c56a5f2b6794cef3479a9cf6953cd369386a94e5a45f21/silero_vad-6.3-py3-none-any.whl", hash = "sha256:4ac390372ab796e13051684f3f61bb87e2ee49ed947626285f4d55a19e6a3b90", size = 7169709, upload-time = "2026-11-23T09:19:47.07Z" },
 ]
 
 [[package]]

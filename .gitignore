@@ -34,6 +34,7 @@ tts_models/
 output/
 logs/
 *.onnx
+!src/act/core/stt/assets/silero_vad.onnx
 *.bin
 *.pt
 *.pth

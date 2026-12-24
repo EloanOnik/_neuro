@@ -51,7 +51,7 @@ Redis-пульт (talk / skip / mute / stop) ──→ StreamController → STT 
 | Адрес языковой модели | `https://xxx.trycloudflare.com` | `.env` → `OLLAMA_BASE_URL` | да |
 | Модель TTS | ONNX-файлы Silero | `tts_models/silero_onnx/` | да |
 | Модель LLM | `gemma3:12b` | скачивается в Google Colab | да |
-| Модель STT | Silero VAD + GigaAM-v3 (`gigaam-v3-e2e-rnnt`) | загружаются при старте через `silero_vad` и `onnx_asr` | для STT |
+| Модель STT | Silero VAD (ONNX) + GigaAM-v3 (`gigaam-v3-e2e-rnnt`) | загружаются при старте через `core/stt/vad.py` и `onnx_asr` | для STT |
 | Виртуальный кабель | VB-Audio Hi-Fi Cable | установлен в Windows | да |
 | Аватар | WebSocket `ws://127.0.0.1:55402?n=LatencyTest` | зашит в `AvatarClient` (`adapters/avatar_ws.py`) | нет |
 | Redis-пульт | `redis://localhost:6379`, канал `act:control` | `adapters/redis_control.py`, `remote.py`, `test_0.py` | нет, но без Redis пульт не работает |
@@ -309,7 +309,7 @@ Brain копит токены в буфер. Когда буфер заканч�
 
 STT работает в отдельных потоках, запускается при старте приложения, но микрофон выключен до команды `talk`:
 
-1. `load_silero_vad(onnx=True)` и `onnx_asr.load_model("gigaam-v3-e2e-rnnt")` загружаются в `STTListener.start()` (вызывается через `asyncio.to_thread`).
+1. `SileroVADOnnx()` (модель `core/stt/assets/silero_vad.onnx`, onnxruntime, без torch) и `onnx_asr.load_model("gigaam-v3-e2e-rnnt")` загружаются в `STTListener.start()` (вызывается через `asyncio.to_thread`).
 2. `sd.InputStream` с `mic_index=19` (встроенный микрофон WASAPI, 48 кГц, 2 канала), блок `1536` сэмплов (~32 мс), `dtype=float32`.
 3. `_audio_callback` кладёт копии чанков в `_raw_queue`, только если `self._running and not self.muted`.
 4. `_vad_worker`:
@@ -562,7 +562,7 @@ act (ПК) --HTTPS--> Cloudflare Tunnel --> FastAPI :11435 --> Ollama :11434 -->
 ### 6.4. Микрофон и STT
 
 - `STTListener` подключается к `sd.InputStream` с `mic_index=19` (встроенный микрофон WASAPI, 48 кГц, 2 канала). Индекс меняется в `core/stt/listener.py`.
-- VAD: `silero-vad`, `VADIterator(threshold=0.55, min_silence_duration_ms=700)`; аудио ресемплится в 16 кГц; pre-buffer 15 чанков (~480 мс); минимальная длина фразы 0.4 с.
+- VAD: собственный ONNX-раннер `core/stt/vad.py` (модель `silero_vad.onnx`, `onnxruntime`, без torch), `VADIterator(threshold=0.55, min_silence_duration_ms=700)`; аудио ресемплится в 16 кГц; pre-buffer 15 чанков (~480 мс); минимальная длина фразы 0.4 с.
 - Распознавание: `onnx_asr.load_model("gigaam-v3-e2e-rnnt")`, русский язык; слова-паразиты в конце фразы («эм», «мм», «ну», «типа», «короче», «значит») склеиваются со следующей частью.
 - Микрофон выключен по умолчанию и включается командой `talk`.
 - **`onnx-asr` сейчас не указан в `pyproject.toml`** — установите отдельно (`uv add onnx-asr`), иначе импорт `StreamLoop`/`STTListener` упадёт.

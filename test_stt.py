@@ -1,14 +1,5 @@
-# /// script
-# requires-python = ">=3.14"
-# dependencies = [
-#     "silero-vad",
-#     "onnxruntime",
-#     "onnx-asr",
-#     "sounddevice",
-#     "numpy",
-#     "scipy",
-# ]
-# ///
+# Ручной тест VAD + GigaAM без torch.
+# Запуск из корня проекта: uv run python test_stt.py
 
 import os
 import queue
@@ -21,14 +12,16 @@ import numpy as np
 import onnx_asr
 import sounddevice as sd
 from scipy.signal import resample_poly
-from silero_vad import VADIterator, load_silero_vad
 
-MIC_INDEX = 19  # 19 = встроенный микрофон WASAPI (48 кГц, 2 канала)
+from act.core.stt.listener import is_hesitation, strip_hesitation
+from act.core.stt.vad import SileroVADOnnx, VADIterator
+
+MIC_INDEX = None  # None = устройство ввода по умолчанию
 NATIVE_RATE = 48000
 TARGET_RATE = 16000
 NATIVE_CHUNK = 1536  # 32 мс
 
-vad_model = load_silero_vad(onnx=True)
+vad_model = SileroVADOnnx()
 vad_iterator = VADIterator(
     vad_model,
     threshold=0.55,
@@ -44,9 +37,11 @@ phrase_queue = queue.Queue()
 # Глобальный флаг: ставьте True, пока говорит TTS стримерши (если нужно)
 is_bot_speaking = False
 
+
 def audio_callback(indata, frames, time, status):
     if not is_bot_speaking:
         raw_audio_queue.put(indata.copy())
+
 
 def vad_worker():
     pre_buffer = deque(maxlen=15)  # ~480 мс запаса до начала фразы
@@ -56,7 +51,7 @@ def vad_worker():
     while True:
         indata = raw_audio_queue.get()
 
-        mono_48k = indata.mean(axis=1) if indata.ndim > 1 else indata[:, 0]
+        mono_48k = indata.mean(axis=1) if indata.ndim > 1 else indata
         audio_16k = resample_poly(mono_48k, up=1, down=3).astype(np.float32)
 
         speech_dict = vad_iterator(audio_16k, return_seconds=False)
@@ -79,25 +74,44 @@ def vad_worker():
         else:
             pre_buffer.append(audio_16k)
 
+
 def stt_worker():
+    pending_parts = []
     while True:
         full_audio = phrase_queue.get()
         text = stt_model.recognize(full_audio, sample_rate=TARGET_RATE).strip()
-        if text:
-            print(f"Промпт для стримерши: {text}")
-            # ТУТ ПЕРЕДАЁМ `text` В ВАШУ LLM
+        if not text:
+            continue
+
+        clean_part = strip_hesitation(text)
+        if clean_part:
+            pending_parts.append(clean_part)
+
+        if is_hesitation(text):
+            print(f"STT: пауза на слове-связке ({text!r}), жду продолжения...")
+            continue
+
+        final_prompt = " ".join(pending_parts).strip()
+        pending_parts.clear()
+        if final_prompt:
+            print(f"Промпт для стримерши: {final_prompt}")
+            # ТУТ ПЕРЕДАЁМ `final_prompt` В ВАШУ LLM
+
 
 threading.Thread(target=vad_worker, daemon=True).start()
 threading.Thread(target=stt_worker, daemon=True).start()
 
 print("Готов к стриму! Слушаю микрофон...")
-with sd.InputStream(
-    device=MIC_INDEX,
-    samplerate=NATIVE_RATE,
-    channels=2,
-    dtype="float32",
-    blocksize=NATIVE_CHUNK,
-    callback=audio_callback,
-):
-    while True:
-        sd.sleep(100)
+try:
+    with sd.InputStream(
+        device=MIC_INDEX,
+        samplerate=NATIVE_RATE,
+        channels=2,
+        dtype="float32",
+        blocksize=NATIVE_CHUNK,
+        callback=audio_callback,
+    ):
+        while True:
+            sd.sleep(100)
+except KeyboardInterrupt:
+    print("\nОстановлено.")

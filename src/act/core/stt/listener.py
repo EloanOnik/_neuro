@@ -14,15 +14,44 @@ import sounddevice as sd
 from loguru import logger
 from scipy.signal import resample_poly
 
+from act.core.stt.vad import SileroVADOnnx, VADIterator
+
 os.environ["HF_HUB_DISABLE_SYMLINKS_WARNING"] = "1"
 
 PromptCallback = Callable[[str], None | Awaitable[None]]
 
-# Регулярка ловит "эм", "эээ", "ммм", "ну", "а-а" в самом конце фразы (игнорируя точки/запятые от GigaAM)
-_HESITATION_RE = re.compile(
-    r"(?:^|\s)(?:э+м*|м+|а+|ну|типа|короче|значит)[.,!?\s…-]*$",
+# Слова-связки в конце фразы. Знаки препинания сюда не входят:
+# они отрезаются перед проверкой отдельно (GigaAM ставит точки/запятые).
+_HESITATION_WORD_RE = re.compile(
+    r"(?:^|\s)(?:"
+    r"э+(?:[-–—]?э+)*м*"
+    r"|м+(?:[-–—]?м+)*"
+    r"|а+(?:[-–—]?а+)*"
+    r"|ну|типа|короче|значит"
+    r")$",
     re.IGNORECASE,
 )
+_TRAILING_PUNCT = ".,!?…"
+
+
+def _strip_trailing_punct(text: str) -> str:
+    return text.strip().rstrip(_TRAILING_PUNCT).rstrip()
+
+
+def is_hesitation(text: str) -> bool:
+    """Заключается ли фраза на слове-связке вроде «эм» / «э-э» / «ну»."""
+    core = _strip_trailing_punct(text)
+    return bool(_HESITATION_WORD_RE.search(core))
+
+
+def strip_hesitation(text: str) -> str:
+    """Убирает слово-связку в конце фразы (вместе с хвостовой пунктуацией)."""
+    stripped = text.strip()
+    core = _strip_trailing_punct(stripped)
+    match = _HESITATION_WORD_RE.search(core)
+    if not match:
+        return stripped
+    return stripped[: match.start()].rstrip()
 
 
 class STTListener:
@@ -95,12 +124,8 @@ class STTListener:
         self._loop = loop
         self._running = True
 
-        # Импорт отложен: silero_vad тянет torch, а vendored silero_onnx
-        # запрещает импорт torch до своей инициализации (assert в env.py).
-        from silero_vad import VADIterator, load_silero_vad
-
         logger.info("STTListener: загрузка Silero VAD и GigaAM-v3...")
-        self.vad_model = load_silero_vad(onnx=True)
+        self.vad_model = SileroVADOnnx()
         self.vad_iterator = VADIterator(
             self.vad_model, threshold=0.55, min_silence_duration_ms=700
         )
@@ -211,8 +236,8 @@ class STTListener:
                 pre_buffer.append(audio_16k)
 
     def _is_hesitation(self, text: str) -> bool:
-        """Проверяет, заканчивается ли фраза на слово-связку ('эм', 'ээ', 'мм' и т.д.)."""
-        return bool(_HESITATION_RE.search(text.strip()))
+        """Проверяет, заканчивается ли фраза на слово-связку ('эм', 'э-э' и т.д.)."""
+        return is_hesitation(text)
 
     def _stt_worker(self) -> None:
         pending_parts: list[str] = []
@@ -231,8 +256,7 @@ class STTListener:
             if not text:
                 continue
 
-            # Убираем само "эм" на конце (или можно оставить, если хотите сохранить живой стиль)
-            clean_part = _HESITATION_RE.sub("", text).strip()
+            clean_part = strip_hesitation(text)
             if clean_part:
                 pending_parts.append(clean_part)
 
