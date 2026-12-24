@@ -27,7 +27,7 @@
 
   <rect x="1170" y="26" width="280" height="58" rx="10" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.5"/>
   <text x="1190" y="47" class="badge"><tspan font-weight="600" fill="#0f172a">Состояние кода</tspan></text>
-  <text x="1190" y="66" class="badge">коммит 0127f41 · 24.12.2026</text>
+  <text x="1190" y="66" class="badge">коммит a7a7351 · 24.12.2026</text>
 
   <!-- ===================== РЯД 1 ===================== -->
 
@@ -37,7 +37,7 @@
     <rect x="71" y="146" width="4" height="118" rx="2" fill="#2563eb"/>
     <text x="88" y="163" class="title">1. Twitch-чат</text>
     <text x="88" y="186" class="sub">зрители пишут сообщения</text>
-    <text x="88" y="214" class="detail">Канал: #onikeloyan</text>
+    <text x="88" y="214" class="detail">Канал: #OOOMkilled</text>
     <text x="88" y="233" class="detail">IRC over TLS, порт 6697</text>
     <text x="88" y="252" class="detail">Только чтение, без отправки</text>
     <text x="88" y="273" class="path">внешний сервис · интернет</text>
@@ -217,7 +217,7 @@
   <rect x="70" y="800" width="1380" height="72" rx="12" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5" stroke-dasharray="6 5"/>
   <text x="90" y="825" font-family="Segoe UI, Arial, sans-serif" font-size="13" font-weight="600" fill="#0f172a">Что можно менять без кода</text>
   <text x="90" y="847" class="detail">config/system.yaml — характер персонажа   •   config/tts.yaml — движок, голос, аудио   •   .env → OLLAMA_BASE_URL — адрес Colab</text>
-  <text x="90" y="865" class="detail">tts_models/silero_onnx/ — Silero TTS   •   STT: Silero VAD + GigaAM-v3 (onnx-asr)   •   remote.py / test_0.py + Redis :6379 — пульт talk/skip/mute/stop</text>
+  <text x="90" y="865" class="detail">tts_models/silero_onnx/ — Silero TTS   •   STT: Silero VAD ONNX (без torch) + GigaAM-v3   •   remote.py (терминал + Home/End/PgUp/PgDn/255) + Redis :6379</text>
 
-  <text x="70" y="902" class="foot">Схема актуальна для main.py → pipeline/stream_loop.py. STT/Talk mode: core/stt/listener.py + core/controller.py. Баги и статус: TODO.md.</text>
+  <text x="70" y="902" class="foot">Схема актуальна для main.py → pipeline/stream_loop.py. VAD без torch: core/stt/vad.py. Прокси только для LLM: OLLAMA_PROXY. Баги и статус: TODO.md.</text>
 </svg>

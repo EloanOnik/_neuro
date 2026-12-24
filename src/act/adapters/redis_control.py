@@ -9,13 +9,18 @@ async def listen_control_commands(
     redis_url: str = "redis://localhost:6379",
     channel: str = "act:control",
     retry_delay: float = 3.0,
+    max_attempts: int = 5,
 ) -> None:
-    """Слушает команды пульта с переподключением при обрыве Redis."""
+    """Слушает команды пульта. После max_attempts неудач выходит, не блокируя act."""
+    attempts = 0
     while True:
         client = redis.from_url(redis_url, decode_responses=True)
         pubsub = client.pubsub()
+        connected = False
         try:
             await pubsub.subscribe(channel)
+            connected = True
+            attempts = 0
             logger.info("Redis-пульт подключен (канал: {})", channel)
 
             async for message in pubsub.listen():
@@ -37,9 +42,21 @@ async def listen_control_commands(
         except asyncio.CancelledError:
             break
         except Exception as exc:
+            attempts += 1
+            if attempts >= max_attempts:
+                logger.warning(
+                    "Redis-пульт недоступен после {} попыток ({}). "
+                    "Продолжаю работу без пульта.",
+                    attempts,
+                    exc,
+                )
+                break
             logger.warning(
-                "Redis-пульт недоступен ({}), переподключение через {} с",
+                "Redis-пульт недоступен ({}, попытка {}/{}), "
+                "повтор через {} с",
                 exc,
+                attempts,
+                max_attempts,
                 retry_delay,
             )
             try:
@@ -47,10 +64,11 @@ async def listen_control_commands(
             except asyncio.CancelledError:
                 break
         finally:
-            try:
-                await pubsub.unsubscribe(channel)
-            except Exception:
-                pass
+            if connected:
+                try:
+                    await pubsub.unsubscribe(channel)
+                except Exception:
+                    pass
             try:
                 await pubsub.aclose()
             except Exception:

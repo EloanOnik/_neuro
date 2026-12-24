@@ -27,8 +27,19 @@ class LLMClient:
         self.url = f"{base}/api/chat"
         self.timeout = timeout
         self.keep_alive = keep_alive
-        # Прокси только для запросов к LLM; localhost-сервисы (Redis, аватар) идут напрямую
-        self.proxy = (proxy or os.getenv("OLLAMA_PROXY") or "").strip() or None
+        # Прокси только для запросов к LLM; localhost-сервисы (Redis, аватар) идут напрямую.
+        # Пусто/off/none/direct — работать без прокси.
+        raw_proxy = (proxy if proxy is not None else os.getenv("OLLAMA_PROXY") or "").strip()
+        if raw_proxy.lower() in ("", "off", "none", "direct", "0"):
+            self.proxy = None
+        elif "://" not in raw_proxy or raw_proxy.split("://", 1)[0].lower() not in ("http", "https"):
+            logger.warning(
+                "LLMClient: некорректный OLLAMA_PROXY={!r} (нужен http://host:port или https://...), игнорирую",
+                raw_proxy,
+            )
+            self.proxy = None
+        else:
+            self.proxy = raw_proxy
         self._client: httpx.AsyncClient | None = None
         self._stream_client: httpx.AsyncClient | None = None
         self.lock = asyncio.Lock()
@@ -84,7 +95,16 @@ class LLMClient:
                 response.status_code, self.url, response.text[:500],
             )
             return False
-        except httpx.RequestError:
+        except httpx.RequestError as exc:
+            if self.proxy:
+                logger.warning(
+                    "LLMClient: прокси {} недоступен ({}), пробую напрямую",
+                    self.proxy,
+                    exc,
+                )
+                await self.close_stream_client()
+                self.proxy = None
+                return await self.load_stream_model()
             logger.exception("LLMClient.load_straem_model: сетевая ошибка при прогреве модели")
             return False
 
